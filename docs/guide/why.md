@@ -79,17 +79,72 @@ export default endpoint.mutation({
 });
 ```
 
-Both serve `POST /orders/create`, validate the body, and validate the response. The differences
-are in what you leave out, and in what the compiler can check:
+## A client for the front end
 
-| | Controller | <Endpoint>Endpoint</Endpoint> |
-| --- | --- | --- |
-| The route's path | In `@Controller()` and `@Post()` | The file's path |
-| The handler's parameter types | Written beside each schema | Inferred from the schemas |
-| What a schema is given | Every argument, through every pipe | Only its own value |
-| The return value | Validated when the request runs | Also checked by the compiler, against `output` |
-| Registering it | Listed in a module's `controllers` | Found by the router |
-| A client for the front end | Yours to generate | Generated from the same schemas |
+The same schemas generate a typed client for your front end: an [axios](../clients/axios.md)
+client, or a [React Query](../clients/react-query.md) client with a hook for every
+<Endpoint>endpoint</Endpoint>. Here is a component that calls `POST /orders/create`:
+
+```tsx twoslash
+import { useApiClient } from './generated/react-query-client.js';
+// ---cut---
+export function BuyButton({ productId }: { productId: string }) {
+  const client = useApiClient();
+  const create = client.orders.useCreate();
+
+  if (create.data) {
+    return <p>Order #{create.data.id} is {create.data.status}</p>;
+  }
+  return (
+    <button
+      disabled={create.isPending}
+      onClick={() =>
+        create.mutate({ body: { productId, quantity: 1 } })
+      }
+    >
+      Buy
+    </button>
+  );
+}
+```
+
+The request body and the response are typed from `input` and `output`, so a change to either
+reaches the front end as a type error. See [Generating clients](../clients/codegen.md).
+
+## Declared once for a folder
+
+In NestJS, a guard or an interceptor is global or repeated on each controller, and each controller
+injects its own providers and declares its own path parameters. There's no way to share them
+across a path-scoped slice of your API. A router declares them once, for all its
+<Endpoint>endpoints</Endpoint> and [child routers](./routers.md#nested-routers):
+
+```ts
+// src/endpoints/teams/$teamId/router.ts
+import { EndpointRouter, z } from 'nestjs-endpoints';
+
+export default EndpointRouter.create({
+  imports: [DbModule],
+  providers: [TeamsService],
+  context: {
+    params: z.object({ teamId: z.uuid() }),
+    inject: { teams: TeamsService },
+  },
+  guards: [TeamMemberGuard],
+  interceptors: [AuditInterceptor],
+  middleware: [RequestIdMiddleware],
+});
+```
+
+- **`imports` and `providers`** are the router's, as in a `@Module()`.
+- **`context`** gives `params.teamId` and `teams` to the handler of every endpoint built with the
+  router's `endpoint`, typed.
+- **`guards`, `interceptors` and `middleware`** apply to every endpoint file under `$teamId/`,
+  with nothing of its own to declare.
+
+A router made with its `child()` inherits all of it, and the guards, interceptors and middleware
+apply at any depth of nested routers. See [Router context](./router-context.md),
+[Middleware, interceptors and guards](./routers.md#middleware-interceptors-and-guards), and
+[What flows down](./what-flows-down.md) for details on how this applies to child routers.
 
 ## What you get
 
@@ -99,7 +154,7 @@ are in what you leave out, and in what the compiler can check:
   several endpoints share. See [Recommended architecture](./architecture.md).
 - **[Types](./type-safety.md) and validation from the schemas**, for requests and responses.
 - **[File-based routing](./file-based-routing.md)**, and [routers](./routers.md) that give a
-  folder its own providers and guards, [which NestJS can't](./improvements.md).
+  folder its own providers and guards, [which NestJS can't](#declared-once-for-a-folder).
 - **[Faster validation](./performance.md)**, and a [typed client](../clients/codegen.md) for
   axios or React Query.
 

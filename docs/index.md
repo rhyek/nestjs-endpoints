@@ -90,9 +90,6 @@ nest:
   file: src/endpoints/admin/refund.endpoint.ts
   linkText: How it fits NestJS
   link: /guide/nestjs
-  moreLinks:
-    - text: What it adds
-      link: /guide/improvements
 
 performance:
   eyebrow: Performance

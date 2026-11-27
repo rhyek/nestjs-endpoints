@@ -173,7 +173,6 @@ export default defineConfig({
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Why nestjs-endpoints', link: '/guide/why' },
           { text: 'How it fits NestJS', link: '/guide/nestjs' },
-          { text: 'Improvements on NestJS', link: '/guide/improvements' },
           { text: 'Performance', link: '/guide/performance' },
         ],
       },
