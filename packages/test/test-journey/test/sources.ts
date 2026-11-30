@@ -367,3 +367,41 @@ function Home() {
   )
 }
 `;
+
+/**
+ * The Vite config the journey runs the web app's dev server with: the project's own, and a plugin
+ * that logs what the dev server sees, for a failure to show: each event of its watcher, each hot
+ * update, and each update or reload it sends the page. A `.mjs` file, which the web app's type
+ * check leaves out.
+ */
+export const journeyViteConfig = `import { mergeConfig } from 'vite'
+import project from './vite.config.ts'
+
+const shown = (file) => file.replace(process.cwd() + '/', '')
+
+/** @type {import('vite').Plugin} */
+const journeyLog = {
+  name: 'journey-log',
+  configureServer(server) {
+    server.watcher.on('all', (event, file) => {
+      console.log(\`[journey-watch] \${Date.now()} \${event} \${shown(file)}\`)
+    })
+    const hot = server.environments.client.hot
+    const send = hot.send.bind(hot)
+    hot.send = (...args) => {
+      const [payload] = args
+      if (payload && typeof payload === 'object' && (payload.type === 'update' || payload.type === 'full-reload')) {
+        console.log(\`[journey-ws] \${Date.now()} \${JSON.stringify(payload)}\`)
+      }
+      return send(...args)
+    }
+  },
+  hotUpdate({ type, file, modules }) {
+    console.log(
+      \`[journey-hmr] \${Date.now()} \${this.environment.name} \${type} \${shown(file)} modules=\${modules.map((mod) => mod.id).join(',')}\`,
+    )
+  },
+}
+
+export default mergeConfig(project, { plugins: [journeyLog] })
+`;

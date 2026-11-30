@@ -11,6 +11,8 @@ export async function openBrowser(url: string) {
   let errors: string[] = [];
   // The page's requests that failed or were answered with an error, since it was last loaded.
   let network: string[] = [];
+  // What Vite's client in the page logs, `[vite] hot updated: …` and the like, with when.
+  const vite: string[] = [];
   // How many times the page has loaded: a dev server's full reload is one more.
   let loads = 0;
   page.on('load', () => loads++);
@@ -18,6 +20,9 @@ export async function openBrowser(url: string) {
   page.on('console', (message) => {
     if (message.type() === 'error') {
       errors.push(message.text());
+    }
+    if (message.text().startsWith('[vite]')) {
+      vite.push(`${Date.now()} ${message.type()} ${message.text()}`);
     }
   });
   page.on('requestfailed', (request) => {
@@ -42,6 +47,7 @@ export async function openBrowser(url: string) {
     click: (name: string) => page.getByRole('button', { name }).click(),
     errors: () => errors,
     network: () => network,
+    vite: () => vite,
     /** What the page renders, as HTML. */
     html: () => page.locator('body').innerHTML(),
     loads: () => loads,

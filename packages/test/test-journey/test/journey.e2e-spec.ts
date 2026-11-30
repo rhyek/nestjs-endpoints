@@ -25,6 +25,7 @@ import {
   rootRoute,
   rootRouter,
   storedListEndpoint,
+  journeyViteConfig,
   unrelatedCode,
 } from './sources';
 
@@ -201,9 +202,36 @@ async function apiRestartsAfter(change: () => Promise<unknown>) {
  * compiler got past by itself is not one: a file that is renamed is deleted and then added, and
  * a compiler that looks between the two reports the first as missing, then compiles again.
  */
+/**
+ * Whether `line` is one of what the web app's dev server prints for a failure to show: the
+ * journey's own Vite plugin's (`[journey-…]`), and Vite's debug log (`vite:…`).
+ */
+const isDiagnostic = (line: string) =>
+  /\[journey-\w+\]|\bvite:(?:hmr|transform|cache|load)\b/.test(line);
+
+/** What `server` printed since `mark`, but for the lines that are diagnostics. */
+const printedSince = (server: Running, mark: number) =>
+  plain(server.since(mark))
+    .split('\n')
+    .filter((line) => !isDiagnostic(line))
+    .join('\n');
+
+/**
+ * What the web app's dev server and the page logged of hot updates since `mark`: the lines that
+ * name the client, then the last 200.
+ */
+function hotUpdatesSince(mark: number): string {
+  const lines = plain(web!.since(mark)).split('\n').filter(isDiagnostic);
+  return [
+    `the dev server's hot updates of the client:\n${lines.filter((line) => line.includes('api-client')).join('\n')}`,
+    `the dev server's last diagnostics:\n${lines.slice(-200).join('\n')}`,
+    `the page's Vite client:\n${browser!.vite().slice(-200).join('\n')}`,
+  ].join('\n\n');
+}
+
 const errorsSince = (server: Running, mark: number) => {
   // What the Nest CLI's compiler printed for each compilation, the last of them last.
-  const compilations = plain(server.since(mark)).split(CHANGE_DETECTED);
+  const compilations = printedSince(server, mark).split(CHANGE_DETECTED);
   return compilations.flatMap((printed, index) =>
     printed
       .split('\n')
@@ -305,7 +333,8 @@ async function pageLists(expected: string[]) {
         `the page's failed requests: ${JSON.stringify(browser!.network(), null, 2)}`,
         `the page: ${html.slice(0, 4000)}`,
         `the API printed:\n${plain(api!.since(apiMark)).slice(-4000)}`,
-        `the web app printed:\n${plain(web!.since(webMark)).slice(-4000)}`,
+        `the web app printed:\n${printedSince(web!, webMark).slice(-4000)}`,
+        hotUpdatesSince(webMark),
         `the client's exports:\n${await clientExports().catch((reason: unknown) => String(reason))}`,
       ].join('\n\n'),
     );
@@ -392,7 +421,15 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     passed(await sandbox.typecheck('web'));
     passed(await sandbox.typecheck('api'));
 
-    web = sandbox.startScript('web', 'dev', ['--port', String(WEB_PORT), '--strictPort']);
+    // The project's own config, with a plugin that logs what the dev server sees, and Vite's own
+    // debug log of its hot updates and transforms: what a failure shows.
+    await sandbox.write('apps/web/vite.journey.config.mjs', journeyViteConfig);
+    web = sandbox.startScript(
+      'web',
+      'dev',
+      ['--port', String(WEB_PORT), '--strictPort', '--config', 'vite.journey.config.mjs'],
+      { DEBUG: 'vite:hmr,vite:transform,vite:cache,vite:load', DEBUG_COLORS: '0' },
+    );
     await vi.waitFor(() => {
       expect(plain(web!.output())).toContain(`localhost:${WEB_PORT}`);
     }, WAIT);
@@ -511,23 +548,28 @@ describe(`a developer's first day, with ${runner.name}`, () => {
       expect(contentsOf(written)).not.toEqual(before);
       expect(written[CLIENT].content).toContain('useHealth');
     });
-    // The dev server sends the open page the new client as a hot update, and does not reload it.
-    await vi.waitFor(() => {
-      expect(plain(web!.since(webMark))).toMatch(/hmr update .*\/src\/api-client\.tsx/);
-    }, WAIT);
-    await vi.waitFor(
-      async () => {
-        expect(await browser!.items()).toEqual(APPLES);
-      },
-      { timeout: 10_000, interval: 200 },
-    );
-    // Which of the page's requests failed, for an error the page logs of one.
-    expect(browser!.errors(), JSON.stringify(browser!.network())).toEqual([]);
-    expect(errorsSince(web!, webMark)).toEqual([]);
-    passed(await sandbox.typecheck('web'));
-    // Checked last, so that a reload the update ends in has had the type check's time to come.
-    expect(plain(web!.since(webMark))).not.toContain('page reload');
-    expect(browser!.loads()).toBe(loads);
+    try {
+      // The dev server sends the open page the new client as a hot update, and does not reload it.
+      await vi.waitFor(() => {
+        expect(printedSince(web!, webMark)).toMatch(/hmr update .*\/src\/api-client\.tsx/);
+      }, WAIT);
+      await vi.waitFor(
+        async () => {
+          expect(await browser!.items()).toEqual(APPLES);
+        },
+        { timeout: 10_000, interval: 200 },
+      );
+      // Which of the page's requests failed, for an error the page logs of one.
+      expect(browser!.errors(), JSON.stringify(browser!.network())).toEqual([]);
+      expect(errorsSince(web!, webMark)).toEqual([]);
+      passed(await sandbox.typecheck('web'));
+      // Checked last, so that a reload the update ends in has had the type check's time to come.
+      expect(printedSince(web!, webMark)).not.toContain('page reload');
+      expect(browser!.loads()).toBe(loads);
+    } catch (error) {
+      console.error(hotUpdatesSince(webMark));
+      throw error;
+    }
   });
 
   test('a router gives the folder a namespace: the client changes, and the web type check fails', async () => {
