@@ -2,7 +2,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { memoryStorage } from '@kubb/core';
-import { builtModules, type BuiltClient, WATCHER_SETTLE_MS, writeClient } from './client-files';
+import {
+  builtModules,
+  type BuiltClient,
+  importLayers,
+  WATCHER_SETTLE_MS,
+  writeClient,
+} from './client-files';
 
 // What a watcher of a client's folder sees as a build writes it: each file whole, the modules
 // before the wrapper that imports them, and what an earlier build left removed only after it.
@@ -54,13 +60,19 @@ async function files(): Promise<string[]> {
     .sort();
 }
 
-test('writes the new modules, then those that changed, then the wrapper, then removes what an earlier build left', async () => {
+test('writes each module after those it imports, then the wrapper, then removes what an earlier build left', async () => {
   await writeClient(client({ 'client/clients/queries.ts': 'a', 'client/old.ts': 'old' }));
   vi.mocked(fs.rename).mockClear();
   vi.mocked(fs.rm).mockClear();
 
   await writeClient(
-    client({ 'client/clients/queries.ts': 'b', 'client/types.ts': 't' }, 'export const x = 1;\n'),
+    client(
+      {
+        'client/clients/queries.ts': "import type { T } from '../types';\n",
+        'client/types.ts': 't',
+      },
+      'export const x = 1;\n',
+    ),
   );
 
   // Each file is renamed into place once written whole; a removal is an `rm` of the file. Each
@@ -176,7 +188,7 @@ describe('builtModules', () => {
   });
 });
 
-describe('the wait before the wrapper', () => {
+describe('the order of the writes', () => {
   /** When each file was renamed into place, in ms, by its path from `dir`. */
   async function renamedAt(build: () => Promise<void>): Promise<Record<string, number>> {
     const times: Record<string, number> = {};
@@ -194,22 +206,61 @@ describe('the wait before the wrapper', () => {
     return times;
   }
 
-  test('is the settle interval, after a module the wrapper imports was replaced', async () => {
-    await writeClient(client({ 'client/a.ts': 'a' }));
-    const times = await renamedAt(() =>
-      writeClient(client({ 'client/a.ts': 'a2' }, 'export const x = 1;\n')),
-    );
-
-    // A timer may fire up to a millisecond early.
-    expect(times['client.ts'] - times['client/a.ts']).toBeGreaterThanOrEqual(WATCHER_SETTLE_MS - 1);
+  // `c` imports `b`, which imports `a`, each in a way a module may: a type-only import, and a
+  // re-export.
+  const chain = (version: string) => ({
+    'client/a.ts': `export const a = '${version}';\n`,
+    'client/b.ts': `import type { a } from './a';\nexport * from './a';\nexport const b = '${version}';\n`,
+    'client/nested/c.ts': `import {\n  b,\n} from '../b';\nexport const c = b + '${version}';\n`,
   });
 
-  test('is none when no module the wrapper imports was replaced', async () => {
-    await writeClient(client({ 'client/a.ts': 'a' }));
+  test('each module after the modules it imports, with the settle interval after each that replaced one', async () => {
+    await writeClient(client(chain('1')));
+    const times = await renamedAt(() => writeClient(client(chain('2'), 'export const x = 2;\n')));
+
+    // A timer may fire up to a millisecond early.
+    const gap = WATCHER_SETTLE_MS - 1;
+    expect(times['client/b.ts'] - times['client/a.ts']).toBeGreaterThanOrEqual(gap);
+    expect(times['client/nested/c.ts'] - times['client/b.ts']).toBeGreaterThanOrEqual(gap);
+    expect(times['client.ts'] - times['client/nested/c.ts']).toBeGreaterThanOrEqual(gap);
+  });
+
+  test('modules that import none of the others together', async () => {
+    await writeClient(client({ 'client/a.ts': 'a', 'client/b.ts': 'b' }));
+    const times = await renamedAt(() =>
+      writeClient(client({ 'client/a.ts': 'a2', 'client/b.ts': 'b2' }, 'export const x = 2;\n')),
+    );
+
+    expect(Math.abs(times['client/a.ts'] - times['client/b.ts'])).toBeLessThan(WATCHER_SETTLE_MS);
+    expect(
+      times['client.ts'] - Math.max(times['client/a.ts'], times['client/b.ts']),
+    ).toBeGreaterThanOrEqual(WATCHER_SETTLE_MS - 1);
+  });
+
+  test('without waiting, when the modules are new or none of them was replaced', async () => {
     const started = performance.now();
-    await writeClient(client({ 'client/a.ts': 'a', 'client/b.ts': 'b' }, 'export const x = 1;\n'));
+    await writeClient(client(chain('1'), 'export const x = 1;\n'));
+    await writeClient(
+      client({ ...chain('1'), 'client/d.ts': "import './nested/c';\n" }, 'export const x = 2;\n'),
+    );
 
     expect(performance.now() - started).toBeLessThan(WATCHER_SETTLE_MS);
-    expect(await read('client.ts')).toBe('export const x = 1;\n');
+    expect(await read('client.ts')).toBe('export const x = 2;\n');
+  });
+
+  test('of modules that import each other, which share a layer', () => {
+    const layers = importLayers(
+      [at('client/x.ts'), at('client/y.ts'), at('client/z.ts')],
+      new Map([
+        [at('client/x.ts'), "import { y } from './y';\n"],
+        [at('client/y.ts'), "import { x } from './x';\n"],
+        [at('client/z.ts'), "import { x } from './x';\nimport pkg from 'pkg';\n"],
+      ]),
+    );
+
+    expect(layers.map((layer) => layer.map((file) => path.relative(dir, file)).sort())).toEqual([
+      ['client/x.ts', 'client/y.ts'],
+      ['client/z.ts'],
+    ]);
   });
 });

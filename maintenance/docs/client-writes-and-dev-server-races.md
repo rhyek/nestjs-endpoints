@@ -49,13 +49,20 @@ where the page or the test saw an in-between state.
    `init()`, before `listen()`.
 5. **The harness read mid-write.** The journey's snapshot of the client could include a `.tmp` file
    and the old wrapper while already passing the step's check.
-6. **Wrapper's update before the modules' invalidation.** After the client write became one step
-   (build in memory, then write), the modules and the wrapper were renamed into place within
-   milliseconds. Vite serves a module it already served from its transform cache until a change
-   event invalidates it; chokidar (`atomic: true` on Linux) holds a renamed-over file's change for
-   up to ~100 ms, and several files' events can arrive in any order. When the wrapper's change won,
-   its hot update imported the still-cached `clients/queries.ts`: "does not provide an export named
-   'health'".
+6. **An importer's update before its dependency's.** After the client write became one step
+   (build in memory, then write), every changed module was renamed into place in one
+   `Promise.all`, so their order was random. Vite turns each file's watcher event into its own
+   hot update, and serves an importer with each import's URL carrying the time that module last
+   changed (`?t=`). `hooks/queries.ts` imports `{ …, health, … }` by name from
+   `../clients/queries`: when the hooks' event was handled before the clients', the new hooks
+   module was served with the clients module's old `?t=`, the page reused the old module it held,
+   and linking failed: "does not provide an export named 'health'". Before the restructure,
+   Kubb's write pool wrote files in plugin order (types, then clients, then hooks), each a few ms
+   after the last, which kept the order by habit; the restructure lost it. A first fix, a settle
+   interval before the wrapper only, failed 1 of 11 CI attempts: the race was between two
+   modules, not between the modules and the wrapper (the wrapper's imports are namespace imports,
+   so it can't fail on a named export). The journey's Vite debug log and its watcher/HMR plugin
+   showed the per-file updates.
 
 How it was found: the journey printed nothing useful on failure, so diagnostics were added (the
 page's errors, failed requests, HTML, the dev servers' output, and on-disk vs served exports). The
@@ -67,7 +74,7 @@ was the verification for each fix. Problem 6 only showed on CI (not in 10 two-co
 
 | Problem | Fix |
 | --- | --- |
-| 1, 6 | One write step (`codegen/kubb/client-files.ts`, `writeClient`): Kubb builds into `memoryStorage`, then new modules, then changed modules, then — after a settle interval when an existing module was replaced — the wrapper, then stale files are removed. |
+| 1, 6 | One write step (`codegen/kubb/client-files.ts`, `writeClient`): Kubb builds into `memoryStorage`; then the changed modules are written in layers ordered by their own relative imports (`importLayers`: each module after every generated module it imports, a cycle sharing a layer), with a settle interval after a layer that replaced an existing module; the wrapper is the last layer; then stale files are removed. |
 | 2 | The layout's own folders (`clients/`, `hooks/`, `.kubb/`) are never removed, even when empty. |
 | 3 | Every file is written whole: a temp file in the same folder, renamed over the target. Unchanged files aren't touched. |
 | 4 | `generateClientsOnStart` writes once the HTTP server emits `'listening'` (an app that never listens writes none; `nestjs-endpoints generate` and `setupCodegen` are unaffected). The journey waits for the API to accept a connection. |
@@ -86,20 +93,24 @@ together".
 
 | Option | Deterministic | Cost | Verdict |
 | --- | --- | --- | --- |
-| **Settle interval** before the wrapper (`WATCHER_SETTLE_MS = 200`, longer than chokidar's 100 ms atomic window), only when an existing module was replaced | No — timing, tied to a known watcher window | ~20 lines; ≤200 ms on a regeneration that replaces modules | **Chosen** |
+| **Settle interval** before the wrapper only (`WATCHER_SETTLE_MS = 200`, longer than chokidar's 100 ms atomic window), when an existing module was replaced | No — timing | ~20 lines | Tried, **insufficient**: failed 1 of 11 CI attempts, as the race is between modules |
+| **Dependency-ordered layers** with the settle interval after each layer that replaced a module (the wrapper the last layer), the order read from the modules' own imports | No — timing, tied to a known watcher window, but now between every importer and what it imports | ~90 lines; ≤200 ms per layer that replaced a module (types, clients, hooks, wrapper: up to ~600 ms) on a regeneration | **Chosen** |
 | **Content-hashed module folder** (`api-client/<hash>/…`, wrapper switches last; Vite never serves a new path from cache) | Yes | Every change renames the whole per-build folder | Rejected: one file's change shouldn't add a whole-folder rename to PR reviews of a committed client |
 | **One-file client** (everything inlined into the wrapper: one write, one event) | Yes, for per-build code | Kubb has no documented option. Plugins writing to one `output.path` do merge (by source behavior, `FileManager.#defer`), but the two kinds' `Options` imports then collide (duplicate identifiers), and Kubb can't alias or rename that template import. It would mean dropping per-kind `retry`/`auth` typing, or a custom generator on Kubb internals | Rejected: undoes the per-kind typing decision |
 
-Why the settle interval is acceptable: it only applies when a module the dev server may have
-cached was replaced (new modules are read from disk anyway), it costs nothing when nothing
-changed, and the window it waits out is chokidar's atomic-write behavior. If a future
-Vite/chokidar changes that window, `WATCHER_SETTLE_MS` is the one place to revisit.
+Why the layered settle is acceptable: it waits only after a layer that replaced a module the dev
+server may have cached (new modules are read from disk anyway), it costs nothing when nothing
+changed, and the window it waits out is chokidar's atomic-write behavior. The order comes from
+the generated modules' imports, not Kubb's file names, so a Kubb upgrade that changes the layout
+keeps it. If a future Vite/chokidar changes that window, `WATCHER_SETTLE_MS` is the one place to
+revisit.
 
 ## If it flakes again
 
 - Read the journey's failure diagnostics first: page errors, failed requests, and the on-disk vs
   served exports of `hooks/queries.ts` tell a stale module from a missing one.
 - Reproduce on Linux with two cores (`taskset -c 0,1`) before trying fixes; macOS won't show it.
-- Keep the invariants: every file written whole; new before changed before the wrapper; stale
-  removal after the wrapper; layout folders never removed; clients written after `listen()`; the
+- Keep the invariants: every file written whole; each module after the modules it imports, with
+  the settle interval after a layer that replaced one; the wrapper last; stale removal after the
+  wrapper; layout folders never removed; clients written after `listen()`; the
   harness waits on state (port accepting, client settled), never on log lines alone.

@@ -13,9 +13,12 @@ import type { Storage } from '@kubb/core';
  */
 
 /**
- * How long the wrapper waits, once modules it imports were replaced, for a watcher of the folder
- * to have reported them: longer than the 100 ms chokidar takes to tell a file renamed over
- * another from one removed.
+ * How long a module that imports others waits to change, once one of them was replaced, for a
+ * watcher of the folder to have reported it: longer than the 100 ms chokidar takes to tell a file
+ * renamed over another from one removed. A dev server serves an importer with each import's URL
+ * carrying the time that module last changed (`?t=`): an importer it serves before it has seen
+ * the change of a module it imports names that module's old URL, and the page reuses the old
+ * module it holds, without what the new importer imports of it.
  */
 export const WATCHER_SETTLE_MS = 200;
 
@@ -70,10 +73,10 @@ export async function builtModules(
 }
 
 /**
- * Writes `client`: each module that is new, whole, and the user's modules that are missing;
- * then each that changed; then the wrapper, if it changed; then removes what earlier builds left
- * in the folder. A file that stays the same is not written, so whatever watches it is not told
- * it changed.
+ * Writes `client`: each module that changed, whole, and each of the user's that is missing,
+ * after every module it imports (`importLayers`, `WATCHER_SETTLE_MS`); then the wrapper, if it
+ * changed; then removes what earlier builds left in the folder. A file that stays the same is
+ * not written, so whatever watches it is not told it changed.
  */
 export async function writeClient(client: BuiltClient): Promise<void> {
   const { outDir, outputFile, wrapper, modules, isLayoutFolder } = client;
@@ -87,27 +90,119 @@ export async function writeClient(client: BuiltClient): Promise<void> {
       ),
     ),
   );
-  const changed = kept.filter((file) =>
-    userFiles.has(file) ? current.get(file) === undefined : current.get(file) !== modules.get(file),
+  const changed = new Set(
+    kept.filter((file) =>
+      userFiles.has(file)
+        ? current.get(file) === undefined
+        : current.get(file) !== modules.get(file),
+    ),
   );
-  // The modules that are new first: a module the wrapper on disk imports already may change to
-  // import one of them.
-  const added = changed.filter((file) => current.get(file) === undefined);
-  const replaced = changed.filter((file) => current.get(file) !== undefined);
-  for (const files of [added, replaced]) {
-    await Promise.all(files.map((file) => writeWhole(file, modules.get(file)!)));
-  }
-  if ((await fs.readFile(outputFile, 'utf8').catch(() => undefined)) !== wrapper) {
-    // A dev server reads a module it has not served yet from disk as the wrapper imports it, but
-    // serves one it has until its watcher reports the change. Its watcher reports a file
-    // replaced by a rename once it has made sure the file is back (chokidar, in Vite, waits up
-    // to 100 ms to tell a change from a removal): the wrapper changes only after that.
-    if (replaced.length) {
+  const wrapperChanged = (await fs.readFile(outputFile, 'utf8').catch(() => undefined)) !== wrapper;
+  // Each module after every one it imports, and the wrapper, which imports them, last: a layer
+  // waits for the watcher to have seen what the one before it replaced.
+  const layers = [
+    ...importLayers(kept, modules).map((layer) => layer.filter((file) => changed.has(file))),
+    wrapperChanged ? [outputFile] : [],
+  ].filter((layer) => layer.length);
+  let replacedBefore = false;
+  for (const layer of layers) {
+    if (replacedBefore) {
       await sleep(WATCHER_SETTLE_MS);
     }
-    await writeWhole(outputFile, wrapper);
+    await Promise.all(
+      layer.map((file) => writeWhole(file, file === outputFile ? wrapper : modules.get(file)!)),
+    );
+    replacedBefore = layer.some((file) => file !== outputFile && current.get(file) !== undefined);
   }
   await removeOthers(outDir, new Set([...kept, ...userFiles]), isLayoutFolder);
+}
+
+/** The relative module specifiers `source` imports or re-exports from, type-only ones too. */
+function relativeImports(source: string): string[] {
+  return [
+    ...source.matchAll(/^\s*(?:import|export)\b[^;'"]*?(?:\bfrom\s*)?['"](\.\.?\/[^'"]*)['"]/gm),
+  ].map(([, specifier]) => specifier);
+}
+
+/**
+ * `files`, the modules of `sources`, in layers: each after the layers of every module of `files`
+ * it imports. Modules that import each other, which a build does not make, share a layer.
+ */
+export function importLayers(
+  files: readonly string[],
+  sources: ReadonlyMap<string, string>,
+): string[][] {
+  const known = new Set(files);
+  const resolve = (from: string, specifier: string) => {
+    const base = path.resolve(path.dirname(from), specifier).replace(/\.[cm]?[jt]sx?$/, '');
+    return ['.ts', '.tsx', '', '/index.ts', '/index.tsx']
+      .map((extension) => base + extension)
+      .find((candidate) => known.has(candidate));
+  };
+  const imports = new Map(
+    files.map((file) => [
+      file,
+      relativeImports(sources.get(file) ?? '')
+        .map((specifier) => resolve(file, specifier))
+        .filter((found): found is string => found !== undefined && found !== file),
+    ]),
+  );
+  // Tarjan's strongly connected components: a component is complete once every module it
+  // imports is in one, so the components come out with what they import first.
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const components: string[][] = [];
+  const visit = (file: string) => {
+    index.set(file, index.size);
+    low.set(file, index.get(file)!);
+    stack.push(file);
+    onStack.add(file);
+    for (const imported of imports.get(file)!) {
+      if (!index.has(imported)) {
+        visit(imported);
+        low.set(file, Math.min(low.get(file)!, low.get(imported)!));
+      } else if (onStack.has(imported)) {
+        low.set(file, Math.min(low.get(file)!, index.get(imported)!));
+      }
+    }
+    if (low.get(file) === index.get(file)) {
+      const component: string[] = [];
+      let member: string;
+      do {
+        member = stack.pop()!;
+        onStack.delete(member);
+        component.push(member);
+      } while (member !== file);
+      components.push(component);
+    }
+  };
+  for (const file of files) {
+    if (!index.has(file)) {
+      visit(file);
+    }
+  }
+  // Each component one layer after the deepest of those it imports.
+  const layerOf = new Map<string, number>();
+  for (const component of components) {
+    const members = new Set(component);
+    const layer = Math.max(
+      0,
+      ...component.flatMap((file) =>
+        imports
+          .get(file)!
+          .filter((imported) => !members.has(imported))
+          .map((imported) => layerOf.get(imported)! + 1),
+      ),
+    );
+    component.forEach((file) => layerOf.set(file, layer));
+  }
+  const layers: string[][] = [];
+  for (const file of files) {
+    (layers[layerOf.get(file)!] ??= []).push(file);
+  }
+  return layers.filter(Boolean);
 }
 
 /**

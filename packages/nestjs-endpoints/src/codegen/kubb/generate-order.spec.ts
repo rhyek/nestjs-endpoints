@@ -9,6 +9,11 @@ import { generateClient, generateReactQueryClient } from './generate';
 
 // What a build of a client leaves on disk, as a dev server that watches the folder sees it.
 
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<{ default: typeof import('node:fs/promises') }>();
+  return { ...actual, default: { ...actual.default, rename: vi.fn(actual.default.rename) } };
+});
+
 let dir: string;
 beforeEach(async () => {
   dir = await mkdtemp(path.join(os.tmpdir(), 'nestjs-endpoints-generate-order-'));
@@ -158,3 +163,20 @@ test.each([
   },
   60_000,
 );
+
+// A dev server serves a module with the URLs of the modules it imports as they last changed: a
+// build writes the types before the request functions, which import them, and those before the
+// hooks, which import both.
+test('writes the modules of a client after those they import', async () => {
+  const fs = (await import('node:fs/promises')).default;
+  const outputFile = path.join(dir, 'client.tsx');
+  vi.mocked(fs.rename).mockClear();
+  await generateReactQueryClient({ ...(await clientSourceOf(endpoints)), outputFile, hash: 'x' });
+
+  const order = vi.mocked(fs.rename).mock.calls.map(([, to]) => path.relative(dir, String(to)));
+  const at = (file: string) => order.indexOf(file);
+  expect(at('client/types.ts')).toBeGreaterThanOrEqual(0);
+  expect(at('client/types.ts')).toBeLessThan(at('client/clients/queries.ts'));
+  expect(at('client/clients/queries.ts')).toBeLessThan(at('client/hooks/queries.ts'));
+  expect(at('client/hooks/queries.ts')).toBeLessThan(at('client.tsx'));
+}, 60_000);
