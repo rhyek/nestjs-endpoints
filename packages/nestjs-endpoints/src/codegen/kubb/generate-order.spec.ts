@@ -1,6 +1,7 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { Type } from '@nestjs/common';
 import { z } from 'zod';
 import { clientSourceOf } from '../../../test/client-source';
 import { router } from '../../endpoint-router';
@@ -33,7 +34,7 @@ async function missingImports(outputFile: string, source: string): Promise<strin
 
 vi.mock('./wrapper-file', async (importOriginal) => {
   const actual = await importOriginal<typeof wrapperFile>();
-  return { writeWrapper: vi.fn(actual.writeWrapper) };
+  return { ...actual, writeWrapper: vi.fn(actual.writeWrapper) };
 });
 
 let dir: string;
@@ -106,3 +107,30 @@ test.each(['fetch', 'react-query'] as const)(
   },
   60_000,
 );
+
+// A dev server that reads a module while it is written could keep a file still being written as
+// the module. Each file of a build is written whole: to a file beside it, then renamed over it,
+// so a file that changes is a file of its own.
+test('writes each file it changes whole, and leaves nothing of the writing behind', async () => {
+  const outputFile = path.join(dir, 'client.tsx');
+  const generate = async (of: Type[]) =>
+    generateReactQueryClient({ ...(await clientSourceOf(of)), outputFile, hash: 'x' });
+  const inode = (file: string) => stat(path.join(dir, file)).then((s) => s.ino);
+
+  await generate(endpoints);
+  const before = await Promise.all(['client.tsx', 'client/hooks/queries.ts'].map(inode));
+  const unchanged = await inode('client/binding.ts');
+  await generate([
+    ...endpoints,
+    r.query({ route: '/items/count', output: z.number(), handler: () => 0 }),
+  ]);
+
+  expect(await Promise.all(['client.tsx', 'client/hooks/queries.ts'].map(inode))).not.toContain(
+    before[0],
+  );
+  expect(await inode('client/hooks/queries.ts')).not.toBe(before[1]);
+  // A file the build leaves as it was is not written again.
+  expect(await inode('client/binding.ts')).toBe(unchanged);
+  const all = await readdir(dir, { recursive: true });
+  expect(all.filter((file) => file.endsWith('.tmp'))).toEqual([]);
+}, 60_000);

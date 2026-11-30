@@ -206,6 +206,39 @@ async function restartApi() {
 /** The status the API answers a `POST` to `route` with. */
 const post = async (route: string) => (await fetch(`${API}/${route}`, { method: 'POST' })).status;
 
+/** The names `source`, a module, exports. */
+const exportsOf = (source: string) =>
+  [...source.matchAll(/^export (?:async )?(?:const|let|function|class|type|interface) (\w+)/gm)]
+    .map(([, name]) => name)
+    .concat(
+      [...source.matchAll(/^export (?:type )?\{([^}]*)\}/gm)].flatMap(([, list]) =>
+        list.split(',').map((name) =>
+          name
+            .trim()
+            .split(/\s+as\s+/)
+            .at(-1)!,
+        ),
+      ),
+    )
+    .filter(Boolean)
+    .sort();
+
+/**
+ * The names each module of the client exports, as the files hold them, beside those Vite serves
+ * of the hooks of the queries: a module Vite serves differs from its file when it kept a stale
+ * one.
+ */
+async function clientExports(): Promise<string> {
+  const files = contentsOf(await sandbox.client());
+  const onDisk = Object.entries(files).map(
+    ([file, content]) => `${file}: ${exportsOf(content).join(', ')}`,
+  );
+  const served = await fetch(`${WEB}/src/api-client/hooks/queries.ts`)
+    .then(async (response) => `${response.status}: ${exportsOf(await response.text()).join(', ')}`)
+    .catch((reason: unknown) => String(reason));
+  return `${onDisk.join('\n')}\n\nVite serves src/api-client/hooks/queries.ts as ${served}`;
+}
+
 /** Loads the page, and waits for it to list `expected`. */
 async function pageLists(expected: string[]) {
   const apiMark = api!.mark();
@@ -228,6 +261,7 @@ async function pageLists(expected: string[]) {
         `the page: ${html.slice(0, 4000)}`,
         `the API printed:\n${plain(api!.since(apiMark)).slice(-4000)}`,
         `the web app printed:\n${plain(web!.since(webMark)).slice(-4000)}`,
+        `the client's exports:\n${await clientExports().catch((reason: unknown) => String(reason))}`,
       ].join('\n\n'),
     );
     throw error;
@@ -434,7 +468,8 @@ describe(`a developer's first day, with ${runner.name}`, () => {
       },
       { timeout: 10_000, interval: 200 },
     );
-    expect(browser!.errors()).toEqual([]);
+    // Which of the page's requests failed, for an error the page logs of one.
+    expect(browser!.errors(), JSON.stringify(browser!.network())).toEqual([]);
     expect(errorsSince(web!, webMark)).toEqual([]);
     passed(await sandbox.typecheck('web'));
     // Checked last, so that a reload the update ends in has had the type check's time to come.

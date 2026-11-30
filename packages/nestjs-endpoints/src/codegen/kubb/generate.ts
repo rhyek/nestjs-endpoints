@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { adapterOas } from '@kubb/adapter-oas';
-import { createKubb, type UserConfig } from '@kubb/core';
+import { createKubb, createStorage, fsStorage, type UserConfig } from '@kubb/core';
 import { addTemplate, ast, defineExtension, defineTemplate, injectFile } from '@kubb/kit';
 import { parserTs, parserTsx } from '@kubb/parser-ts';
 import { pluginAxios } from '@kubb/plugin-axios';
@@ -25,7 +25,7 @@ import {
   type OperationTypeNames,
 } from './type-names';
 import { buildWrapperSource, type ReactLayer, type Transport, type TreeImports } from './wrapper';
-import { writeWrapper } from './wrapper-file';
+import { writeAtomically, writeWrapper } from './wrapper-file';
 
 /**
  * Options forwarded to `@kubb/plugin-react-query` (the public `options` field on
@@ -259,6 +259,22 @@ function emitPlugin(params: {
 }
 
 /**
+ * Kubb's storage on disk, with each file written whole (`writeAtomically`): the build writes its
+ * files in parallel while a dev server may be reading them.
+ */
+const wholeFileStorage = createStorage(() => {
+  const disk = fsStorage();
+  return {
+    name: 'fs-whole-files',
+    readItem: (key) => disk.readItem(key),
+    writeItem: (key, value) => writeAtomically(path.resolve(key), value),
+    removeItem: (key) => disk.removeItem(key),
+    readKeys: (base) => disk.readKeys(base),
+    empty: (base) => disk.empty(base),
+  };
+});
+
+/**
  * Run one Kubb generation pass into the directory beside `outputFile`
  * (`generated/axios-client/` for `generated/axios-client.ts`), with the
  * wrapper itself at `outputFile`. `root` is the cwd (where the consumer's
@@ -302,6 +318,7 @@ async function runKubbBuild(params: {
   let wrapper: string | undefined;
   const build = createKubb({
     root: process.cwd(),
+    storage: wholeFileStorage(),
     input: document,
     // An integer travels as a JSON number. The document is the one codegen builds, not validated again.
     adapter: adapterOas({ integerType: 'number', validate: false }),
