@@ -25,6 +25,7 @@ import {
   type OperationTypeNames,
 } from './type-names';
 import { buildWrapperSource, type ReactLayer, type Transport, type TreeImports } from './wrapper';
+import { writeWrapper } from './wrapper-file';
 
 /**
  * Options forwarded to `@kubb/plugin-react-query` (the public `options` field on
@@ -187,19 +188,20 @@ const template = (name: string) =>
  * Inline Kubb plugin that emits our own artifacts as part of the same build:
  * the modules in `files` (into the output dir: the package's fixed modules,
  * copies of its templates whose imports Kubb's parser prints again, and, for
- * react-query, `schemas.ts`) and the namespaced wrapper (at `outputFile`). Nothing is
- * written by us outside the pipeline: after it, only what it did not write is
- * removed (`removeOthers`).
+ * react-query, `schemas.ts`), and the source of the namespaced wrapper, which
+ * it hands to `wrapper`: the build writes its files in parallel, and the
+ * wrapper is written once they all are (`runKubbBuild`).
  */
 function emitPlugin(params: {
   name: string;
   outDir: string;
-  outputFile: string;
   /** Modules for the output dir, by file name. */
   files: ModuleFile[];
   wrapperSource: WrapperSource;
+  /** Takes the wrapper's source, which the build itself doesn't write. */
+  wrapper: (source: string) => void;
 }) {
-  const { name, outDir, outputFile, files, wrapperSource } = params;
+  const { name, outDir, files, wrapperSource, wrapper } = params;
   const { createSource, createText } = ast.factory;
   const rawFile = (baseName: string, filePath: string, value: string) => ({
     baseName: baseName as `${string}.${string}`,
@@ -240,16 +242,12 @@ function emitPlugin(params: {
             const taken = (typeName: string) =>
               ts.resolveName({ key: ['nestjs-endpoints', 'wrapper', typeName], name: typeName }) !==
               typeName;
-            return [
-              ...named.map((file) =>
-                ast.factory.createFile(
-                  rawFile(file.baseName, path.join(outDir, file.baseName), file.sourceOf(names)),
-                ),
-              ),
+            wrapper(wrapperSource(names, taken));
+            return named.map((file) =>
               ast.factory.createFile(
-                rawFile(path.basename(outputFile), outputFile, wrapperSource(names, taken)),
+                rawFile(file.baseName, path.join(outDir, file.baseName), file.sourceOf(names)),
               ),
-            ];
+            );
           },
         }),
       );
@@ -299,6 +297,7 @@ async function runKubbBuild(params: {
     plugins,
   } = params;
   const outDir = stripExtension(outputFile);
+  let wrapper: string | undefined;
   const build = createKubb({
     root: process.cwd(),
     input: document,
@@ -329,15 +328,21 @@ async function runKubbBuild(params: {
       emitPlugin({
         name,
         outDir,
-        outputFile,
         files: [...fixedModules(transport), ...files],
         wrapperSource: (names, taken) => hashHeader(hash) + wrapperSource(names, taken),
+        wrapper: (source) => {
+          wrapper = source;
+        },
       }),
     ],
   });
   // The build releases what it holds once it has run, whether it failed or not: the app keeps
   // running after it.
   const { files: written } = await build.build();
+  // The wrapper is the last file to change: a dev server that watches the folder sees it only
+  // once every module it imports is there. What earlier builds left goes after it, as the
+  // wrapper it replaced may still import it.
+  await writeWrapper(outputFile, wrapper!);
   const strays = new Set(strayFiles.map((file) => path.resolve(file)));
   await removeOthers(
     outDir,

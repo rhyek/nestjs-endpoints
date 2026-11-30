@@ -221,9 +221,9 @@ export async function generateClients(
           });
         }
       } catch (err) {
-        // Kubb can write the wrapper, with its new hash, before the build
-        // reports the error. Removing it makes the next run regenerate the
-        // client and report the error again.
+        // A failed build can leave the client's folder half written. Removing
+        // the wrapper makes the next run regenerate the client and report the
+        // error again.
         await fs.rm(client.outputFile, { force: true });
         throw failure(err);
       }

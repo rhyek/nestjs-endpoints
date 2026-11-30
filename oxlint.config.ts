@@ -44,6 +44,12 @@ export default defineConfig({
       rules: { 'typescript/no-redundant-type-constituents': 'off' },
     },
     {
+      // The test apps' specs, which import the clients the test apps generate. CI lints before
+      // it generates them, when their types read as `any`.
+      files: ['packages/test/*/test/**'],
+      rules: { 'typescript/no-redundant-type-constituents': 'off' },
+    },
+    {
       // The `nestjs-endpoints` bin is the one place in the package that is supposed to talk to a
       // terminal.
       files: ['packages/nestjs-endpoints/src/cli.ts'],
