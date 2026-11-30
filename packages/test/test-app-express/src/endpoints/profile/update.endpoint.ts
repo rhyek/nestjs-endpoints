@@ -1,4 +1,5 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from '../router';
 
 // An input with each kind of field a form renders: a trimmed required
 // string, a nullish one, an enum with a default, a nullable nested object
@@ -14,7 +15,7 @@ export const profile = z.object({
   tags: z.array(z.string()).default([]),
 });
 
-export default endpoint.mutation({
+export default router.mutation({
   input: profile,
   output: profile,
   // Echoes the parsed input, so a caller sees what validation made of it.

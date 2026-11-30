@@ -10,8 +10,8 @@ export function decorated<T = any>(decorator: PropertyDecorator | ParameterDecor
 }
 
 /**
- * A name a router's endpoints are given by the router that lists it in `routers`, typed as
- * `T`: it stands in an `expects` map where a token or a decorator stands in an injection map.
+ * A name a router's endpoints are given by the router that lists it in `externalRouters`, typed
+ * as `T`: it stands in an `expects` map where a token or a decorator stands in an injection map.
  */
 export function given<T>(): WithDecorator<T> {
   return GIVEN as WithDecorator<T>;

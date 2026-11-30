@@ -1,4 +1,4 @@
-import { RequestMethod, type Type, VersioningType } from '@nestjs/common';
+import { type Type, VersioningType } from '@nestjs/common';
 // Not re-exported by `@nestjs/common`'s index.
 import { MODULE_PATH, PATH_METADATA, VERSION_METADATA } from '@nestjs/common/constants.js';
 import { ApplicationConfig, DiscoveryService, ModulesContainer } from '@nestjs/core';
@@ -6,6 +6,7 @@ import { ApplicationConfig, DiscoveryService, ModulesContainer } from '@nestjs/c
 // document's paths with the same factory.
 import { RoutePathFactory } from '@nestjs/core/router/route-path-factory.js';
 import type { EndpointKind } from './endpoint-fn';
+import { type HttpMethod, httpMethods } from './http-methods';
 import type { ObjectConversion } from './object-parameters';
 import { sharedState } from './shared-state';
 import { toOpenApiPath } from './url-params';
@@ -14,7 +15,7 @@ import type { ConvertedSchema, JsonSchema } from './zod-to-openapi';
 /** What an endpoint's setup knows about it, for codegen to read. */
 export type EndpointDescriptor = {
   operationId: string;
-  /** Which builder defined it: `endpoint.query()` or `endpoint.mutation()`. */
+  /** Which builder defined it: `router.query()` or `router.mutation()`. */
   kind: EndpointKind;
   method: HttpMethod;
   /**
@@ -22,26 +23,31 @@ export type EndpointDescriptor = {
    * adds the app's global prefix, a `RouterModule` module path and the URI
    * version.
    */
-  path: string;
-  /** The path's `{param}`s in order, typed by `params`, else strings. */
+  url: string;
+  /** The URL's `{param}`s in order, typed by the endpoint's `path`, else strings. */
   pathParams: { name: string; schema: JsonSchema }[];
+  /** The `path` object's conversion, when the endpoint declares `path`. */
+  path?: ConvertedSchema;
   /**
    * The `query` object's conversion (a ref when it has a `.meta({ id })`),
    * and its search parameters, one per property.
    */
   query?: ObjectConversion;
+  /** The `headers` object's conversion, and its header parameters, one per property. */
+  headers?: ObjectConversion;
   namespaceChain: string[];
+  /** The tags of its operation: its router's, and its own. */
   tags: string[];
-  summary: string;
-  /** The `params` object's conversion, when the endpoint declares `params`. */
-  params?: ObjectConversion;
-  /** The body: a ref to `<operationId>Input`. */
-  input?: ConvertedSchema;
-  outputs: {
-    status: number;
-    description?: string;
-    schema: ConvertedSchema;
-  }[];
+  /** Its operation's summary, when it declares one. */
+  summary?: string;
+  /** Its operation's description, when it declares one. */
+  description?: string;
+  /** The body: a ref to `<operationId>Input`, with the description of `input`. */
+  input?: ConvertedSchema & { description?: string };
+  /** The body of its success response, when it declares `output`, with its description. */
+  output?: ConvertedSchema & { description?: string };
+  /** The success status it answers: 200, or the one an `HttpCode` of its decorators sets. */
+  status: number;
 };
 
 const { MountedEndpoint } = sharedState;
@@ -55,17 +61,6 @@ export function mounted(cls: Type, descriptor: EndpointDescriptor): void {
 export function descriptorOf(cls: object): EndpointDescriptor | undefined {
   return Reflect.getMetadata(MountedEndpoint.KEY, cls) as EndpointDescriptor | undefined;
 }
-
-const requestMethods = {
-  get: RequestMethod.GET,
-  post: RequestMethod.POST,
-  put: RequestMethod.PUT,
-  delete: RequestMethod.DELETE,
-  patch: RequestMethod.PATCH,
-};
-
-/** The HTTP methods an endpoint can declare. */
-export type HttpMethod = keyof typeof requestMethods;
 
 /**
  * The descriptors of the endpoints mounted in an app's `modules`, by path then method.
@@ -100,13 +95,13 @@ export function collectDescriptors(
             ? (Reflect.getMetadata(VERSION_METADATA, cls) ?? versioningOptions.defaultVersion)
             : undefined,
       },
-      requestMethods[descriptor.method],
+      httpMethods[descriptor.method].requestMethod,
     );
-    // The descriptor's own path is in OpenAPI's form already.
-    const path = routePath === undefined ? descriptor.path : toOpenApiPath(routePath);
-    descriptors.push({ ...descriptor, path });
+    // The descriptor's own URL is in OpenAPI's form already.
+    const url = routePath === undefined ? descriptor.url : toOpenApiPath(routePath);
+    descriptors.push({ ...descriptor, url });
   }
-  return descriptors.sort((a, b) => compare(a.path, b.path) || compare(a.method, b.method));
+  return descriptors.sort((a, b) => compare(a.url, b.url) || compare(a.method, b.method));
 }
 
 /**

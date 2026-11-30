@@ -1,8 +1,8 @@
-import { z } from 'nestjs-endpoints';
-import projects from '../router.js';
+import { z } from 'zod';
+import projectsRouter from '../router.js';
 
-export default projects.child({
+export default projectsRouter.subrouter({
   context: {
-    params: z.object({ projectId: z.uuid() }),
+    path: z.object({ projectId: z.uuid() }),
   },
 });

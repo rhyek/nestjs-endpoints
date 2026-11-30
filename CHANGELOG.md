@@ -1,12 +1,73 @@
 # Changelog
 
+## 3.3.0
+
+### Features
+
+- **A fetch client, `type: 'fetch'`**, which sends through `fetch` in a browser, Node or anywhere else, with nothing to install. See [fetch client](docs/clients/fetch.md).
+- **Every client takes the same config, `baseURL`, `headers`, `credentials` and `options`, and has `client.interceptors`** for its requests, results and errors. See [Calling the API](docs/clients/calls.md).
+- **A client retries a failed query with `retry`, given per call or for every call, and never a mutation.** See [Retries](docs/clients/calls.md#retries).
+- **A React Query client's operations carry their whole request as JSON Schema, in `schemas.path`, `schemas.query`, `schemas.headers` and `schemas.input`**, path parameters and headers included. See [Request schemas](docs/clients/react-query.md#request-schemas).
+- **A request that gets no response throws a `ConnectionError`, on every client**, which `isConnectionError()` recognizes, with fetch's or axios's own error as its `cause`. See [Errors](docs/clients/calls.md#errors).
+- **An endpoint declares the headers it reads in `headers`**, a Zod object its handler gets parsed, as `query`, and a generated client's call takes them, typed, in `headers`. See [The request](docs/guide/endpoints.md#the-request).
+- **An endpoint takes a `description`**, beside its `summary`, for its operation in the OpenAPI document and its clients' methods. See [Descriptions](docs/guide/endpoints.md#descriptions).
+- **An endpoint answers the success status an `HttpCode()` among its `decorators` sets**, which the OpenAPI document and the clients have in place of `200`. See [Responses](docs/guide/responses.md#one-response).
+- **An endpoint's `method` takes `'head'` and `'options'`**, and a `HEAD` endpoint has no `input` or `output`. See [HTTP method](docs/guide/endpoints.md#http-method).
+- **A file in a router's folder that is built with another router fails as the app starts, with the lines that fix it.** See [Subrouters](docs/guide/routers.md#subrouters).
+- **An import cycle through a router file fails as the app starts, naming the file and the router that found it.** See [Troubleshooting](docs/reference/troubleshooting.md#routers-and-injections).
+- **The app warns as it starts of an endpoint file no router of it serves**, as one outside its router's folder, when `NODE_ENV` is `development` or not set, unless `warnOfUnservedEndpoints` is off. See [Router options](docs/reference/router.md).
+
+### Fixes
+
+- **A generated client's methods and React Query hooks show the endpoint's route, summary and description on hover.**
+- **The headers of a call's `options` are sent**, over the client's own. See [Per-call options](docs/clients/calls.md#per-call-options).
+- **An app on Linux under `node --watch` with `watch` on serves every endpoint file you add, not only the first.**
+- **An endpoint file that an endpoint of another router imports is served by its own router.**
+- **A handler that takes its argument can return a literal for an enum or a union in its `output`**, as `{ status: 'paid' }`, without `as const`.
+- **The OpenAPI document has every path parameter of an endpoint's URL**, as a string where its `path` doesn't declare it.
+- **The OpenAPI document has an endpoint's own success response, whatever other responses its decorators add.**
+- **A schema whose `.meta({ id })` has a `/` or a `~` is in the OpenAPI document and the generated clients.**
+- **React Query hooks no longer loop until React throws `Maximum update depth exceeded` on `@tanstack/react-query` 5.107 and later.**
+- **A call with a missing or empty path parameter throws instead of requesting another endpoint's URL.**
+- **Generated types drop the `@type` tags that repeated each type, and their trailing semicolons.**
+
+### Breaking changes
+
+- **Importing the package throws on a Node.js version other than 24.22+ or 26.9+**, which leaves out 25 and 26.0–26.8: upgrade Node.js. See [Node.js versions](docs/reference/node-versions.md).
+- **The package no longer exports `z`**: import it from `zod`, which the app already installs.
+- **The React Query client sends through fetch**, and has no `client.axios`: pass `fetch` in place of an axios instance, move axios interceptors to `client.interceptors`, give `credentials: 'include'` for `withCredentials`, and give a call's `options` as `RequestInit`. See [React Query](docs/clients/react-query.md).
+- **On the axios client, a request that gets no response throws a `ConnectionError`** in place of axios's own error: check it with `isConnectionError()`, and read axios's error from its `cause`. See [Errors](docs/clients/calls.md#errors).
+- **`interceptors` is taken at the top of every client, as `axios` is**: rename a top-level namespace, or an operation outside any namespace, of that name. See [Namespaces](docs/clients/namespaces.md#how-names-are-derived).
+- **The axios client's `createApiClient` takes its instance, or axios defaults, under `axios`**: replace `createApiClient(instance)` with `createApiClient({ axios: instance })`, `withCredentials: true` with `credentials: 'include'`, and move every other axios default but `baseURL` and `headers`, such as `timeout`, under `axios`. See [axios client](docs/clients/axios.md#create-a-client).
+- **A generated client names each operation's body type `<Operation>Input` and its response type `<Operation>Output`**: replace `<Operation>Body` and `<Operation>Status200` with them. See [Codegen](docs/clients/codegen.md).
+- **A generated client types a `z.record()` keyed by a `z.enum()` as a `Partial<Record<…>>` of the enum's keys**: index it with those keys, not any string.
+- **A generated client types a body without `input`'s read-only properties as `<Operation>RequestBody`, and a response without `output`'s write-only ones as `<Operation>ResponseBody`**: use those names where `<Operation>Input` or `<Operation>Output` typed such a body or response. See [What is written](docs/clients/codegen.md#what-is-written).
+- **A generated client types an `input` or `output` that is a schema with its own `.meta({ id })` whole, read-only and write-only properties included**: send or read such a property where the client asks for it, or give the endpoint a schema without it.
+- **A generated client has no type of its own for a `query` or `path` object with a `.meta({ id })`**: use `<Operation>Query` or `<Operation>Path`.
+- **A generated client names the enum of a path or query parameter `<operation><Parameter>Enum`**, as `ordersListSortEnum` and its `OrdersListSortEnumKey`: rename imports of `ordersListSort` and `OrdersListSortKey`.
+- **The React Query client's `InputSchema` type is `RequestSchema`**: rename it where you import it. See [Request schemas](docs/clients/react-query.md#request-schemas).
+- **The React Query client asks for `@tanstack/react-query` 5.102 or later**, whose `queryClient.query()` its route loaders use: upgrade it. See [React Query](docs/clients/react-query.md#outside-react).
+- **An endpoint whose `decorators` set a status outside 2xx with `HttpCode()`, or a `204` or `205` beside an `output`, fails as the app starts**: throw a NestJS HTTP exception for that status, or drop `output`.
+- **An endpoint's `output` is one Zod schema, and the handler's `response()` and the `EndpointResponse` export are gone**: for several kinds of result, make `output` a `z.discriminatedUnion()`; for another status, throw a NestJS HTTP exception. See [Result unions](docs/guide/result-unions.md).
+- **An endpoint's path parameters are `path`, and its URL is `route`**: rename an endpoint's `path` to `route`, then `params` to `path` in endpoints, handlers, a router's `context` and `invoke()`, and `basePath` to `baseRoute` in `router()`, `subrouter()` and `register()`.
+- **An endpoint validates a request's `path`, `query`, `headers` and `input` in that order, and answers the first that fails**: expect the error of `path` or `query`, not `input`, for a request invalid in its body and in one of those.
+- **An endpoint's `injectMethod` and `injectAtRequest` are removed**: rename them to `injectOnRequest`.
+- **Endpoints and nested routers are built with the router they belong to**: replace `endpoint.query()`, `router.endpoint.query()` and `child()` with `router.query()`, `router.mutation()` and `router.subrouter()`, where `router` is the default import of the nearest `router.ts`. See [Routers](docs/guide/routers.md).
+- **The app's root router is a `router()` in a file of its own, given to `NestjsEndpoints.forRoot({ router })`**: move what `forRoot({ router: { … } })` took to `src/endpoints/router.ts`. See [The root router](docs/guide/routers.md#the-root-router).
+- **`EndpointRouter.create()` is `router()`, and a router's folder is its file's**: remove `rootDirectory`, and make a router inside another router's folder that router's `subrouter()`. See [Subrouters](docs/guide/routers.md#subrouters).
+- **A router's file is `router.ts`**: rename a `router.module.ts` or `<name>.router.module.ts` to `router.ts`, with the imports of it.
+- **A router made with `router()` is at `/` unless it sets `baseRoute`, and its `namespace: true` is that base route's last segment, or `root` at `/`**: give a router a module imports the `baseRoute` its folder's name gave it. See [Base route](docs/guide/routers.md#base-route).
+- **A router lists the routers of other packages in `externalRouters`, typing what they expect with `given<T>()`**: rename `routers` and `EndpointRouter.given()`. See [A router from another package](docs/guide/routers.md#a-router-from-another-package).
+- **A router made by an earlier version of the package can't be listed in `externalRouters` or given to `forRoot`**: upgrade every package of your monorepo that makes or lists routers to 3.3.0 together.
+- **A router serves only the endpoint files in its folder, and its `endpoints` option is removed**: move each endpoint that a router's `endpoints` or a module's `controllers` listed to a `<name>.endpoint.ts` of its own in a router's folder, default-exported and built with that router; its `route` is then under the router's `baseRoute`. See [Endpoint options](docs/reference/endpoint.md#options).
+
 ## 3.2.0
 
 ### Features
 
 - **An app declares its clients in `NestjsEndpoints.forRoot({ clients })`, and writes them as it starts in development**, or wherever `generateClientsOnStart` says. See [Generating clients](docs/clients/codegen.md#when-they-are-written).
 - **`nestjs-endpoints generate <module file>` writes an app's clients without starting it.** See [The command](docs/clients/codegen.md#the-command).
-- **`setupCodegen(app)` with no `clients` writes those `forRoot` declares.** See [A global prefix or versioning](docs/clients/codegen.md#a-global-prefix-or-versioning).
+- **`setupCodegen(app)` with no `clients` writes those `forRoot` declares.** See [The command](docs/clients/codegen.md#the-command).
 - **A router lists the routers it doesn't find in its folders in `routers`**, as those a library of your monorepo exports, and each has its `context`, providers, middleware, guards and interceptors. See [A router from another package](docs/guide/routers.md#a-router-from-another-package).
 - **`router.register({ basePath })` places a listed router**, and a library's router names what the app gives its endpoints in `expects`. See [What it expects from the app](docs/guide/routers.md#what-it-expects-from-the-app).
 - **The types `ClientOptions`, `ClientsOption`, `ListedRouter` and `RegisteredRouter` are exported**, for a client, for `clients`, and for a router another lists. See [Exports](docs/reference/exports.md#types).
@@ -40,7 +101,7 @@
 - **A router declares the path parameters of its folder in `context.params`**, and every endpoint built with its `endpoint` receives them, validated and typed. See [Router context](docs/guide/router-context.md#path-parameters).
 - **`router.child()` creates a nested router that inherits its parent's `context`, `providers` and `imports`**, through every level. See [What flows down](docs/guide/what-flows-down.md).
 - **An endpoint may declare a key its router injects, and its own wins.**
-- **A router file can be named `router.ts`**, and `router.module.ts` keeps working. See [Routers](docs/guide/routers.md#nested-routers).
+- **A router file can be named `router.ts`**, and `router.module.ts` keeps working. See [Routers](docs/guide/routers.md#subrouters).
 - **Endpoints and routers take NestJS's lifecycle hooks in `lifecycle`**, such as `lifecycle: { onModuleInit() {} }`, and a router starts after the routers above it. See [Endpoint options](docs/reference/endpoint.md#options).
 - **A child router loads by itself in a test with everything the routers above it give**, and none of their endpoints. See [Testing](docs/guide/testing.md).
 - **A router's guards and interceptors are one instance for every endpoint under it**, made with what that router provides, and a router that lists one again has its own. See [What flows down](docs/guide/what-flows-down.md).
@@ -65,7 +126,7 @@
 - **A router's `endpointConfig` is renamed `context`**, which takes `params` too. Rename the key. See [Router context](docs/guide/router-context.md).
 - **`EndpointRouterModule` is renamed `EndpointRouter`**, and the deprecated `EndpointsRouterModule` and `register()` are removed. Rename the import, and call `create()`.
 - **`getHttpPathPascalName`, `getEndpointHttpPath`, `getCallsiteFile` and `moduleAls` are not exported**: they were the library's internals.
-- **`schema()` is removed: a schema's `.meta({ description })` describes its response in the OpenAPI document**, as in `201: created.meta({ description: 'Created' })`, and an `input`'s describes the request body. See [Responses](docs/guide/responses.md#several-statuses).
+- **`schema()` is removed: a schema's `.meta({ description })` describes its response in the OpenAPI document**, as in `201: created.meta({ description: 'Created' })`, and an `input`'s describes the request body. See [Responses](docs/guide/responses.md).
 - **Routers have no `exports`.** Provide what another module needs in a module, and import it in both.
 - **A router file is one that exports a router.** Import a module that a `router.module.ts` default-exports where the app needs it.
 - **A router's `endpoints` refuses an entry that is not an endpoint.** Remove it, or list a controller in a module's `controllers`.

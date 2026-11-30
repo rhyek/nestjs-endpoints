@@ -5,18 +5,21 @@ import path from 'node:path';
 import { Module } from '@nestjs/common';
 import { ApplicationConfig, ModulesContainer, NestFactory } from '@nestjs/core';
 import { z } from 'zod';
-import { endpoint } from '../endpoint-fn';
+import { router } from '../endpoint-router';
 import { stripExtension } from '../routing-files';
 import { ClientOptions, generateClients } from './clients';
 import { hashHeader } from './hash';
-import { generateAxiosClient } from './kubb/generate';
+import { generateClient } from './kubb/generate';
 
 vi.mock('./kubb/generate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./kubb/generate')>()),
-  generateAxiosClient: vi.fn(),
+  generateClient: vi.fn(),
 }));
 
-const generate = vi.mocked(generateAxiosClient);
+const generate = vi.mocked(generateClient);
+
+// Builds the spec's endpoints, each set up as it is built: the router itself is never loaded.
+const root = router();
 
 let dir: string;
 let app: { modules: ModulesContainer; config: ApplicationConfig };
@@ -25,7 +28,7 @@ let close: () => Promise<void>;
 beforeEach(async () => {
   dir = await mkdtemp(path.join(os.tmpdir(), 'nestjs-endpoints-clients-'));
   @Module({
-    controllers: [endpoint.query({ path: '/greet', output: z.string(), handler: () => 'hi' })],
+    controllers: [root.query({ route: '/greet', output: z.string(), handler: () => 'hi' })],
   })
   class AppModule {}
   const context = await NestFactory.createApplicationContext(AppModule, { logger: false });
@@ -134,9 +137,17 @@ test.each([
 });
 
 test('refuses a client of a type there is none of, naming its caller', async () => {
-  const client = { type: 'fetch', outputFile: path.join(dir, 'a.ts') };
+  const client = { type: 'ky', outputFile: path.join(dir, 'a.ts') };
   await expect(run([client as unknown as ClientOptions])).rejects.toThrow(
-    `the caller: the client "${client.outputFile}" has the type 'fetch'; a client's type is "axios" or "react-query".`,
+    `the caller: the client "${client.outputFile}" has the type 'ky'; a client's type is "axios", "fetch" or "react-query".`,
+  );
+});
+
+test('generates a fetch client through its transport', async () => {
+  const client: ClientOptions = { type: 'fetch', outputFile: path.join(dir, 'a.ts') };
+  await run([client]);
+  expect(generate).toHaveBeenCalledWith(
+    expect.objectContaining({ transport: 'fetch', outputFile: client.outputFile }),
   );
 });
 

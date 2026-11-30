@@ -1,13 +1,15 @@
 // The app `without-swagger.e2e-spec.ts` runs in a project of its own, with plain `node`: it
-// serves a few endpoints, calls them, generates a client and, if the project has
-// `@nestjs/swagger`, builds an OpenAPI document with it. It prints what it saw as one line of
-// JSON. Whether that project has `@nestjs/swagger` is the spec's doing.
+// serves the endpoints of the router the spec writes beside it, in `endpoints/`, calls them,
+// generates a client and, if the project has `@nestjs/swagger`, builds an
+// OpenAPI document with it. It prints what it saw as one line of JSON. Whether that project has
+// `@nestjs/swagger` is the spec's doing.
 //
 // Node strips the types and nothing else, so the decorators are called as functions.
 import path from 'node:path';
 import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { ApiParams, ApiQueries, endpoint, EndpointRouter, setupCodegen, z } from 'nestjs-endpoints';
+import { ApiParams, ApiQueries, setupCodegen } from 'nestjs-endpoints';
+import { z } from 'zod';
 
 export type Report = {
   create: Reply;
@@ -26,34 +28,9 @@ type Reply = { status: number; body: unknown };
 
 const [outputDirectory, platformPackage] = process.argv.slice(2);
 
-const createOrder = endpoint.mutation({
-  path: 'create',
-  input: z.object({ productId: z.string(), quantity: z.number().int().min(1) }),
-  output: z.object({ id: z.number(), productId: z.string() }),
-  handler: ({ input }) => ({ id: 1, productId: input.productId }),
-});
-
-const viewOrder = endpoint.query({
-  path: ':orderId/view',
-  method: 'get',
-  params: z.object({ orderId: z.coerce.number() }),
-  query: z.object({ tags: z.array(z.string()).default([]) }),
-  output: z.object({ id: z.number(), tags: z.array(z.string()) }),
-  handler: ({ params, query }) => ({ id: params.orderId, tags: query.tags }),
-});
-
-const book = endpoint.mutation({
-  path: '/appointments/book',
-  summary: 'Book an appointment',
-  tags: ['calendar'],
-  input: z.object({ taken: z.boolean() }),
-  output: {
-    201: z.object({ id: z.number() }).meta({ description: 'Booked' }),
-    409: z.object({ message: z.string() }),
-  },
-  handler: ({ input, response }) =>
-    input.taken ? response(409, { message: 'Taken' }) : response(201, { id: 7 }),
-});
+// The app's root router, which the spec writes: a URL, so that this file still type-checks in
+// this test app, where the project's files are not.
+const { default: router } = await import(new URL('./endpoints/router.ts', import.meta.url).href);
 
 // A plain controller that documents its parameters with the package's helpers.
 class LegacyController {
@@ -76,15 +53,8 @@ Controller('legacy')(LegacyController);
 
 class AppModule {}
 Module({
-  imports: [
-    EndpointRouter.create({
-      basePath: 'orders',
-      namespace: 'orders',
-      description: 'Orders',
-      endpoints: [createOrder, viewOrder],
-    }),
-  ],
-  controllers: [book, LegacyController],
+  imports: [router],
+  controllers: [LegacyController],
 })(AppModule);
 
 const platform: Record<string, unknown> = await import(platformPackage);

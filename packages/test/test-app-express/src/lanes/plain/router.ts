@@ -1,5 +1,5 @@
-import { EndpointRouter } from 'nestjs-endpoints';
 import { ran } from '../../ran.middleware';
+import lanes from '../router';
 
-// Made with `create()`, with middleware and no endpoint of its own: only a child router.
-export default EndpointRouter.create({ middleware: [ran('plain')] });
+// With middleware and no endpoint of its own: only a subrouter.
+export default lanes.subrouter({ middleware: [ran('plain')] });

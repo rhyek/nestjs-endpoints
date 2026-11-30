@@ -5,7 +5,7 @@ import { Recipes } from './Recipes';
 
 export function Shop() {
   // `useApiClient()` returns one object that exposes BOTH React Query
-  // hooks (`useXxx`) and bound axios methods at every namespace bucket.
+  // hooks (`useXxx`) and bound request functions at every namespace bucket.
   const client = useApiClient();
 
   // Hook pattern — reacts to its own lifecycle and plugs into the

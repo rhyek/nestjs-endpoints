@@ -4,11 +4,13 @@ description: How an endpoint file's location becomes its URL — path segments, 
 
 # File-based routing
 
-With file-based routing, an endpoint's URL is where its file sits. You create a file and
-`export default` an endpoint from it. A [router](./routers.md) finds it and registers it.
+With file-based routing, an endpoint's URL is where its file sits. You create a file, and
+`export default` an endpoint built with the [router](./routers.md) of its folder. The router
+finds it and registers it.
 
 ```
 src/endpoints/
+├── router.ts
 ├── health.endpoint.ts               GET  /health
 └── orders/
     ├── router.ts
@@ -31,8 +33,8 @@ sit beside the endpoints they belong to.
 
 ## How a path is built
 
-A URL is the router's `basePath`, then the folders between the router's `rootDirectory` and the
-file, then the file's own name:
+A URL is its router's `baseRoute`, then the folders between the router's folder, the one of its
+`router.ts`, and the file, then the file's own name:
 
 | Rule | Example | URL |
 | --- | --- | --- |
@@ -57,24 +59,26 @@ Use `_` folders to group files without changing their routes: `_queries/`, `_mut
 ## Path parameters
 
 Each `$name` segment becomes a `:name` in the URL, and must be declared in the endpoint's
-`params` schema. Path parameters arrive as strings, so coerce the ones that aren't:
+`path` schema. Path parameters arrive as strings, so coerce the ones that aren't:
 
 ```ts twoslash
 // @filename: src/endpoints/recipes/edit/$recipeId.sample.ts
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 declare class RecipesRepository {
   rename(id: number, name: string): Promise<{ id: number; name: string }>;
 }
 // ---cut---
 // src/endpoints/recipes/edit/$recipeId.endpoint.ts
 //   →  POST /recipes/edit/:recipeId
-export default endpoint.mutation({
-  params: z.object({ recipeId: z.coerce.number() }),
+import router from '../../router.js';
+
+export default router.mutation({
+  path: z.object({ recipeId: z.coerce.number() }),
   input: z.object({ name: z.string() }),
   output: z.object({ id: z.number(), name: z.string() }),
   inject: { recipes: RecipesRepository },
-  handler: ({ params, input, recipes }) =>
-    recipes.rename(params.recipeId, input.name),
+  handler: ({ path, input, recipes }) =>
+    recipes.rename(path.recipeId, input.name),
 });
 ```
 
@@ -90,8 +94,9 @@ parameter never takes a name beside it as its value. With `recipes/featured.endp
 `/recipes/featured/view` is a 404. The paths of the app's own controllers count as names too.
 
 On Express, which answers with the first matching route registered, create the app with
-`routeResolutionStrategy: 'specificity'` so that NestJS registers names before parameters.
-Fastify and the Node adapter always match a name first.
+[`routeResolutionStrategy: 'specificity'`](https://docs.nestjs.com/controllers#route-conflicts-and-resolution-order)
+so that NestJS registers names before parameters. Fastify and the Node adapter always match a name
+first.
 
 ```ts
 const app = await NestFactory.create(AppModule, {
@@ -101,16 +106,19 @@ const app = await NestFactory.create(AppModule, {
 
 ## Changing a route without moving the file
 
-- Set `basePath` on the [router](./routers.md#base-path) to change the prefix of everything it
+- Set `baseRoute` on the [router](./routers.md#base-route) to change the prefix of everything it
   owns.
-- Set [`path`](./explicit-paths.md) on an endpoint to give it a URL that has nothing to do with
-  its location.
+- Set [`route`](../reference/endpoint.md#options) on an endpoint to give it a path of its own, under its
+  router's base route.
 
 ## Builds
 
 A URL comes from its file's location, so a build must write one output file per source file, as
-`tsc`, SWC and `nest build` do. Bundling into one file (Webpack, `nest build --webpack`) is not
-supported.
+[`tsc`](https://www.typescriptlang.org/docs/handbook/compiler-options.html#using-the-cli), SWC and
+[`nest build`](https://docs.nestjs.com/cli/usages#nest-build) do. Bundling into one file
+(Rspack, `nest build --builder rspack`, or Webpack) is not supported.
 
-Build into a clean folder (`deleteOutDir` in `nest-cli.json`, on in a new Nest project): a built
-app serves every compiled endpoint file it finds, one left from a deleted endpoint included.
+Build into a clean folder
+([`deleteOutDir`](https://docs.nestjs.com/cli/monorepo#global-compiler-options) in
+[`nest-cli.json`](https://docs.nestjs.com/cli/monorepo#cli-properties), on in a new Nest project): a
+built app serves every compiled endpoint file it finds, one left from a deleted endpoint included.

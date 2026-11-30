@@ -3,9 +3,9 @@ import request from 'supertest';
 import inner from '../src/checkpoints/gate/inner/router';
 import { appWith } from './app-with';
 
-// This file loads the child before anything loads its parents: what it has of them, it
+// This file loads the subrouter before anything loads its parents: what it has of them, it
 // brings itself.
-describe('a child router an app loads by itself', () => {
+describe('a subrouter an app loads by itself', () => {
   let app: INestApplication;
   beforeAll(async () => {
     ({ app } = await appWith([inner]));

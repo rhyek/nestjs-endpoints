@@ -20,7 +20,11 @@ export async function createApp(
   );
   configure(app);
   await app.init();
-  await app.listen(0);
+  // supertest connects to 127.0.0.1. Fastify's default host, `localhost`, listens on ::1 first
+  // and adds 127.0.0.1 on the same port only if it is free there: macOS hands ::1 a port another
+  // process holds on 127.0.0.1, Fastify skips that binding silently, and the request then
+  // reaches that process (a 404, a socket hang up).
+  await app.listen(0, '127.0.0.1');
   await app.getHttpAdapter().getInstance().ready();
   return { app, httpAdapter: 'fastify' };
 }

@@ -4,7 +4,10 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
-    "test": "pnpm --filter api test",
+    "test": "vitest run",
     "tscheck": "pnpm -r run tscheck"
+  },
+  "devDependencies": {
+    "vitest": "^5.0.0"
   }
 }

@@ -1,4 +1,4 @@
-import { EndpointRouter } from '../../../../../src/endpoint-router';
+import root from '../router';
 
 // At the root of the URLs, and in the namespace of its folder.
-export default EndpointRouter.create({ basePath: '', namespace: true });
+export default root.subrouter({ baseRoute: '', namespace: true });

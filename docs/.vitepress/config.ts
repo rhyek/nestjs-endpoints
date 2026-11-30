@@ -83,8 +83,25 @@ const completionRoom = {
 // always-open popup with nothing in it, which shows as a second arrow beside the box's own. The
 // span keeps the box's arrow under the middle of the name: the renderer reads the name's length
 // from an element's text.
+//
+// The box starts under the name, so a long type on a name far to the right would run past the
+// block's right edge and scroll. It moves left until it fits in the 66 columns a block shows
+// (the width scripts/check-code-width.ts holds the code to), and its arrow moves right by as
+// much, to stay under the name.
 type HastNode = { type: string; [key: string]: unknown };
+type LineQuery = NonNullable<ReturnType<typeof rendererFloatingVue>['lineQuery']>;
+type ShownNode = ReturnType<LineQuery>[number];
+const shownColumns = 66;
 const lineQueries = rendererFloatingVue({ queryRendering: 'line' });
+const lineQuery: LineQuery = lineQueries.lineQuery!;
+
+/** The text of a tree of nodes, as its lines show it. */
+function textOf(nodes: ShownNode[]): string {
+  return nodes
+    .map((n) => (n.type === 'text' ? n.value : n.type === 'element' ? textOf(n.children) : ''))
+    .join('');
+}
+
 const twoslashRenderer = {
   ...lineQueries,
   nodeQuery: (_query: unknown, node: HastNode) => ({
@@ -93,12 +110,35 @@ const twoslashRenderer = {
     properties: {},
     children: [node],
   }),
+  lineQuery(this: ThisParameterType<LineQuery>, ...args: Parameters<LineQuery>) {
+    const lines = lineQuery.apply(this, args);
+    const [line] = lines;
+    const [indent, box] = line?.type === 'element' ? line.children : [];
+    if (indent?.type !== 'text' || box?.type !== 'element') {
+      return lines;
+    }
+    const [arrow, ...content] = box.children;
+    // The type's longest line, and the box's padding, about a column on each side.
+    const width =
+      Math.max(
+        ...textOf(content)
+          .split('\n')
+          .map((l) => l.length),
+      ) + 2;
+    const column = indent.value.length;
+    const shift = Math.min(column, Math.max(0, column + width - shownColumns));
+    if (shift > 0 && arrow?.type === 'element') {
+      indent.value = ' '.repeat(column - shift);
+      arrow.properties.style = `left: calc(1em + ${shift}ch)`;
+    }
+    return lines;
+  },
 };
 
 export default defineConfig({
   title: 'nestjs-endpoints',
   description:
-    'Write each NestJS endpoint as one file: its folder gives it a URL, its routers give it path parameters, providers and guards, and its Zod schemas give it validation and a typed axios or React Query client.',
+    'Write each NestJS endpoint as one file: its folder gives it a URL, its routers give it path parameters, providers and guards, and its Zod schemas give it validation and a typed fetch, axios or React Query client.',
   cleanUrls: true,
   lastUpdated: false,
   sitemap: { hostname: site },
@@ -163,6 +203,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/getting-started', activeMatch: '^/guide/' },
       { text: 'Clients', link: '/clients/codegen', activeMatch: '^/clients/' },
       { text: 'Reference', link: '/reference/endpoint', activeMatch: '^/reference/' },
+      { text: 'Recipes', link: '/recipes/tanstack-form', activeMatch: '^/recipes/' },
       { text: 'AI agents', link: '/ai/overview', activeMatch: '^/ai/' },
       { text: 'Changelog', link: `${repo}/blob/main/CHANGELOG.md` },
     ],
@@ -180,8 +221,8 @@ export default defineConfig({
         text: 'Endpoints',
         items: [
           { text: 'Writing an endpoint', link: '/guide/endpoints' },
-          { text: 'Type safety', link: '/guide/type-safety' },
           { text: 'Responses', link: '/guide/responses' },
+          { text: 'Result unions', link: '/guide/result-unions' },
           { text: 'Dependency injection', link: '/guide/dependency-injection' },
           { text: 'State and lifecycle', link: '/guide/state-and-lifecycle' },
         ],
@@ -193,13 +234,15 @@ export default defineConfig({
           { text: 'Routers', link: '/guide/routers' },
           { text: 'What flows down', link: '/guide/what-flows-down' },
           { text: 'Router context', link: '/guide/router-context' },
-          { text: 'Explicit paths', link: '/guide/explicit-paths' },
         ],
       },
       {
         text: 'Clients',
         items: [
           { text: 'Generating clients', link: '/clients/codegen' },
+          { text: 'Architecture', link: '/clients/architecture' },
+          { text: 'Calling the API', link: '/clients/calls' },
+          { text: 'fetch', link: '/clients/fetch' },
           { text: 'axios', link: '/clients/axios' },
           { text: 'React Query', link: '/clients/react-query' },
           { text: 'Namespaces', link: '/clients/namespaces' },
@@ -228,8 +271,13 @@ export default defineConfig({
           { text: 'Endpoint options', link: '/reference/endpoint' },
           { text: 'Router options', link: '/reference/router' },
           { text: 'Exports', link: '/reference/exports' },
+          { text: 'Node.js versions', link: '/reference/node-versions' },
           { text: 'Troubleshooting', link: '/reference/troubleshooting' },
         ],
+      },
+      {
+        text: 'Recipes',
+        items: [{ text: 'Forms with TanStack Form', link: '/recipes/tanstack-form' }],
       },
     ],
     socialLinks: [

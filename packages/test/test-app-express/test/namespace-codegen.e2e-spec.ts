@@ -2,6 +2,10 @@ import {
   createApiClient as createAxiosApiClient,
   type ApiClient as AxiosApiClient,
 } from '../generated/axios-client';
+import {
+  createApiClient as createFetchApiClient,
+  type ApiClient as FetchApiClient,
+} from '../generated/fetch-client';
 import { createApiClient as createFilteredRqApiClient } from '../generated/filtered-react-query-client';
 import {
   createApiClient as createRqApiClient,
@@ -21,27 +25,33 @@ const _shopCartAddPreservesShape: AxiosApiClient['shop']['cart']['add'] =
 void _authLoginPreservesShape;
 void _shopCartAddPreservesShape;
 
-// The react-query wrapper's client must match the axios client's namespaced
-// shape (`.axios` passthrough + the same buckets), and additionally expose
-// per-namespace `useXxx` hooks alongside the axios methods. Its methods take
-// the same request and resolve to the same data as the axios client's. (Each
-// client has its own copy of Kubb's runtime, whose generic types TypeScript
-// does not compare across copies, so the functions themselves are not
-// assignable to each other.)
+// The react-query wrapper's client must match the fetch client's namespaced
+// shape (`interceptors` + the same buckets), and additionally expose
+// per-namespace `useXxx` hooks alongside the request functions. Its methods
+// take the same request and resolve to the same data as the fetch and axios
+// clients'. (Each client has its own copy of Kubb's runtime, whose generic
+// types TypeScript does not compare across copies, so the functions themselves
+// are not assignable to each other.)
 type RqAdd = RqApiClient['shop']['cart']['add'];
+type FetchAdd = FetchApiClient['shop']['cart']['add'];
 type AxiosAdd = AxiosApiClient['shop']['cart']['add'];
-const _rqHasAxios: RqApiClient['axios'] = null as unknown as AxiosApiClient['axios'];
-const _rqHasNamespacedRequest: Parameters<AxiosAdd>[0]['body'] =
+const _rqHasNamespacedRequest: Parameters<FetchAdd>[0]['body'] =
   null as unknown as Parameters<RqAdd>[0]['body'];
-const _rqHasNamespacedData: Awaited<ReturnType<AxiosAdd>>['data'] = null as unknown as Awaited<
+const _rqHasNamespacedData: Awaited<ReturnType<FetchAdd>>['data'] = null as unknown as Awaited<
   ReturnType<RqAdd>
 >['data'];
-const _rqHasHooksAlongsideAxiosMethods: RqApiClient['shop']['cart']['useAdd'] =
+const _fetchHasAxiosRequest: Parameters<AxiosAdd>[0]['body'] =
+  null as unknown as Parameters<FetchAdd>[0]['body'];
+const _fetchHasAxiosData: Awaited<ReturnType<AxiosAdd>>['data'] = null as unknown as Awaited<
+  ReturnType<FetchAdd>
+>['data'];
+const _rqHasHooksAlongsideRequestFunctions: RqApiClient['shop']['cart']['useAdd'] =
   null as unknown as RqApiClient['shop']['cart']['useAdd'];
-void _rqHasAxios;
 void _rqHasNamespacedRequest;
 void _rqHasNamespacedData;
-void _rqHasHooksAlongsideAxiosMethods;
+void _fetchHasAxiosRequest;
+void _fetchHasAxiosData;
+void _rqHasHooksAlongsideRequestFunctions;
 
 describe('namespace codegen wrappers', () => {
   test('full react-query client exposes every namespace bucket plus paired hooks', () => {
@@ -49,11 +59,12 @@ describe('namespace codegen wrappers', () => {
     // structure here.
     const client = createRqApiClient({ baseURL: 'http://localhost' });
     const keys = Object.keys(client);
-    expect(keys).toEqual(expect.arrayContaining(['shop', 'articles', 'secured', 'axios']));
-    // Un-namespaced ops sit at root in BOTH axios and hook form.
+    expect(keys).toEqual(expect.arrayContaining(['shop', 'articles', 'secured', 'interceptors']));
+    expect(keys).not.toContain('axios');
+    // Un-namespaced ops sit at root in BOTH request-function and hook form.
     expect(typeof client.authLogin).toBe('function');
     expect(typeof client.useAuthLogin).toBe('function');
-    // Namespaced buckets carry both axios methods and the hook for each op.
+    // Namespaced buckets carry both request functions and the hook for each op.
     expect(typeof client.shop.promoToday).toBe('function');
     expect(typeof client.shop.usePromoToday).toBe('function');
     expect(typeof client.shop.cart.add).toBe('function');
@@ -71,7 +82,7 @@ describe('namespace codegen wrappers', () => {
   test('filtered shop react-query client contains only the shop namespace', () => {
     const client = createShopRqApiClient({ baseURL: 'http://localhost' });
     const keys = Object.keys(client);
-    expect(keys).toEqual(['axios', 'shop'].sort());
+    expect(keys).toEqual(['interceptors', 'shop']);
     expect(typeof client.shop.promoToday).toBe('function');
     expect(typeof client.shop.usePromoToday).toBe('function');
     expect(typeof client.shop.cart.add).toBe('function');
@@ -106,11 +117,18 @@ describe('namespace codegen wrappers', () => {
     expect(typeof client.shop.cart.add.queryOptions).toBe('function');
   });
 
-  test('axios-only wrapper omits hooks but mirrors namespaced shape', () => {
-    const client = createAxiosApiClient({ baseURL: 'http://localhost' });
+  test.each([
+    ['axios', createAxiosApiClient, ['interceptors', 'axios']],
+    ['fetch', createFetchApiClient, ['interceptors']],
+  ] as const)('the %s wrapper omits hooks but mirrors the namespaced shape', (_, create, own) => {
+    const client = create({ baseURL: 'http://localhost' });
     expect(typeof client.shop.cart.add).toBe('function');
-    // Axios output is non-React and must not carry hook references.
+    // Its output is non-React and must not carry hook references.
     expect('useAdd' in client.shop.cart).toBe(false);
     expect('useAuthLogin' in client).toBe(false);
+    // Beside the namespaces, Kubb's `interceptors`, and the axios client's instance.
+    expect(Object.keys(client).filter((key) => ['axios', 'interceptors'].includes(key))).toEqual(
+      own,
+    );
   });
 });

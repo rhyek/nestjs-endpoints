@@ -2,7 +2,7 @@ import { recording } from '../../company/order';
 import router from './router';
 
 // Notes its own guard, its handler and each of its five lifecycle hooks.
-export default router.endpoint.mutation({
+export default router.mutation({
   guards: recording('invite').guards,
   lifecycle: {
     onModuleInit() {

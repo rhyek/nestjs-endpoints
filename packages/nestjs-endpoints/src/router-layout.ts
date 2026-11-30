@@ -1,25 +1,51 @@
-// Where a router is: the folders it looks in, its base path and its namespaces, from its own
+// Where a router is: the folder it looks in, its base path and its namespaces, from its own
 // options and file and from the router above it.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import type { DynamicModule } from '@nestjs/common';
-import type { moduleAls } from './helpers';
+import { failure } from './failure';
+import { isWithin } from './path-within';
 import type { RouterOptions } from './router-options';
-import { routerFileRegex, shown } from './routing-files';
-import { trimSlashes } from './url-params';
-import { namesPathParam, routerFolderSegments } from './url-segments';
+import { routerFileRegex, shownSource } from './routing-files';
+import { joinRoute, namesPathParam, routerFolderSegments } from './url-segments';
 
-/** A router's layout, as the routers under it read it. */
-export type ParentStore = NonNullable<ReturnType<typeof moduleAls.getStore>>;
+/** Where a router is, as the routers and endpoints under it read it. */
+export type RouterPlace = {
+  /** The router's file. */
+  routerFile: string;
+  /** Where in its file the router is made, `line:column`: it tells the routers one file makes apart. */
+  routerSite: string;
+  /**
+   * The folder of its file, the one it looks in. A subrouter's inferred base path continues
+   * with its own folder's path from it.
+   */
+  folder: string;
+  /**
+   * Its base path, as `joinRoute` writes it: `''` at the root. A subrouter's inferred base path
+   * continues it.
+   */
+  basePath: string;
+  /**
+   * Its namespace chain. A subrouter that declares its own `namespace` extends it; one without
+   * a namespace has it as it is.
+   */
+  namespaceChain: string[];
+  /**
+   * A module that exports nothing, and imports the one with the router's lifecycle hooks: what
+   * a router under it imports, so that NestJS starts this one first.
+   */
+  order: DynamicModule;
+};
+
+/** Where an endpoint is set up: its router's place, without NestJS's order. */
+export type EndpointPlace = Omit<RouterPlace, 'order'>;
 
 /**
- * A nested router's file (without its extension) → the layout of the
- * router that discovered it, set before that router loads it. A router
- * module can be evaluated before its parent runs (a spec imports it, or a
- * file that imports it, first) or while another router runs, so the store
- * `create()` sees is not always its parent's.
+ * The place of the router that is loading, while it imports its files: an endpoint defined then
+ * waits for that router to set it up.
  */
-export const nestedRouterParents = new Map<string, ParentStore>();
+export const loadingRouter = new AsyncLocalStorage<RouterPlace>();
 
 /**
  * A namespace is a property of the generated clients: a word, or words joined by `-` or `_`.
@@ -30,136 +56,113 @@ export const notANamespaceName = (name: string) =>
   `"${name}", is not a name for a namespace: a name has letters, digits, "-" and "_", and ` +
   'starts with a letter.';
 
-/** How a router lists another in its `routers`: with a base path in place of its own, or none. */
-export type Listing = { basePath?: string };
+/**
+ * How a router lists another in its `externalRouters`: with a base path in place of its own, or
+ * none.
+ */
+export type Listing = { baseRoute?: string };
 
-/** What a router's layout is made from, of its options. */
-type LayoutOptions = Pick<RouterOptions<any, any, any>, 'rootDirectory' | 'basePath' | 'namespace'>;
-
-/** A router's layout. */
-export type Layout = ReturnType<typeof layoutOf>;
+/** What a router's place is made from, of its options. */
+type PlaceOptions = Pick<RouterOptions<any, any, any>, 'baseRoute' | 'namespace'>;
 
 /**
- * Where a router is: the folders it looks in, its base path and its namespaces. From its own
- * options and file, and from the router above it, `parentStore`: its parent, for one made
- * with `child()`, or the router that found it.
+ * Where a router is: the folder it looks in, its base path and its namespaces. From its own
+ * options and file, and from the router above it, `above`: its parent, for one made with
+ * `subrouter()`, or the router that lists it in `externalRouters`, which gives it `listed`. A
+ * router made with `router()` that no router lists has none above it.
  */
-export function layoutOf(
-  callsiteFile: string,
-  params: LayoutOptions | undefined,
-  parentStore: ParentStore | undefined,
+export function placeOf(
+  router: { file: string; site: string; order: DynamicModule },
+  options: PlaceOptions | undefined,
+  above: RouterPlace | undefined,
   listed?: Listing,
-) {
-  const definedAtDir = path.dirname(callsiteFile);
-  const resolveDir = (dir: string) => {
-    if (!path.isAbsolute(dir)) {
-      return path.join(definedAtDir, dir);
-    }
-    return dir;
-  };
-  const rootDirectories = ((): string[] => {
-    if (!params?.rootDirectory) {
-      return [definedAtDir];
-    }
-    const raw = Array.isArray(params.rootDirectory) ? params.rootDirectory : [params.rootDirectory];
-    return raw.map(resolveDir);
-  })();
-  const effectiveBasePath = ((): string => {
+): RouterPlace {
+  const { file } = router;
+  // A router's folder is its file's, the one folder it looks in.
+  const folder = path.dirname(file);
+  const basePath = ((): string => {
     if (listed) {
       // Under the base path of the router that lists it: the path that router registers it
-      // with, or else its own, which is the name of its folder only in a router file.
-      const own =
-        listed.basePath ??
-        params?.basePath ??
-        (routerFileRegex.test(path.basename(callsiteFile)) ? path.basename(definedAtDir) : '');
-      const segments = [parentStore?.parentBasePath ?? '', own].flatMap((part) =>
-        part.split('/').filter(Boolean),
-      );
-      return '/' + segments.join('/');
+      // with, or else its own.
+      return joinRoute(above?.basePath ?? '', listed.baseRoute ?? options?.baseRoute ?? '');
     }
-    if (params?.basePath !== undefined) {
-      return params.basePath;
+    if (options?.baseRoute !== undefined) {
+      return joinRoute(options.baseRoute);
     }
-    if (parentStore) {
-      // A router in one of the folders the router above looks in, or under one, is at its
-      // path from that folder; any other, at its path from the folder of that router's file.
-      const matchingRoot = parentStore.parentRootDirectories.find(
-        (r) => definedAtDir === r || definedAtDir.startsWith(r + path.sep),
-      );
-      let suffix: string;
-      if (matchingRoot) {
-        suffix =
-          definedAtDir === matchingRoot
-            ? path.basename(definedAtDir)
-            : path.relative(matchingRoot, definedAtDir);
-      } else {
-        suffix = path.relative(parentStore.parentModuleDir, definedAtDir);
+    if (above) {
+      // A subrouter is at its folder's path from its parent's folder.
+      if (!isWithin(folder, above.folder)) {
+        throw failure(
+          `${shownSource(file)} is a subrouter of ${shownSource(above.routerFile)} ` +
+            "outside that router's folder, which gives a subrouter its base path. Move it " +
+            'into a folder under its parent, or set its `baseRoute`.',
+        );
       }
-      const segments = [
-        ...parentStore.parentBasePath.split('/').filter(Boolean),
+      const suffix = path.relative(above.folder, folder);
+      return joinRoute(
+        above.basePath,
         ...suffix.split(path.sep).filter(Boolean).flatMap(routerFolderSegments),
-      ];
-      return segments.length > 0 ? '/' + segments.join('/') : '/';
+      );
     }
-    // A router with none above it takes the name of its folder only in a router file: one
-    // created in `app.module.ts`, or in any other file, is at the root.
-    if (routerFileRegex.test(path.basename(callsiteFile))) {
-      return '/' + routerFolderSegments(path.basename(definedAtDir)).join('/');
-    }
-    return '/';
+    // The top of a tree is at the root, unless its `baseRoute` says otherwise.
+    return '';
   })();
-  const parentNamespaceChain = parentStore?.parentNamespaceChain ?? [];
+  const chainAbove = above?.namespaceChain ?? [];
+  /** A namespace `namespace: true` names, refused unless it is a name for one. */
+  const checked = (name: string): string => {
+    if (!NAMESPACE_NAME.test(name)) {
+      throw failure(
+        `${shownSource(file)}: its namespace, ${notANamespaceName(name)} Give ` +
+          '`namespace` a string.',
+      );
+    }
+    return name;
+  };
   const ownNamespaceSegment = ((): string | null => {
-    const ns = params?.namespace;
+    const ns = options?.namespace;
     if (ns === undefined || ns === false) {
       return null;
     }
     if (typeof ns === 'string') {
       return ns;
     }
-    // `true`: the router's `basePath` where it sets one, without the slashes around it, or
-    // else the name of the folder of its router file.
-    const fromBasePath = params?.basePath !== undefined ? trimSlashes(params.basePath) : undefined;
+    // `true` on the top of a tree: the last segment of its own base path, which the router that
+    // lists it may give it; `root` at /.
+    if (!above || listed) {
+      return checked(lastSegment(listed?.baseRoute ?? options?.baseRoute ?? '') || 'root');
+    }
+    // `true` on a subrouter: the last segment of its `baseRoute` where it sets one, or else the
+    // name of the folder of its router file.
+    const fromBaseRoute =
+      options?.baseRoute !== undefined ? lastSegment(options.baseRoute) : undefined;
     // A folder that names a path parameter names no group of operations.
-    const folder = path.basename(definedAtDir);
+    const folderName = path.basename(folder);
     const fromFolder =
-      routerFileRegex.test(path.basename(callsiteFile)) && !namesPathParam(folder)
-        ? folder
+      routerFileRegex.test(path.basename(file)) && !namesPathParam(folderName)
+        ? folderName
         : undefined;
-    const name = fromBasePath || fromFolder;
+    const name = fromBaseRoute || fromFolder;
     if (!name) {
-      throw new Error(
-        `${shown(callsiteFile)}: \`namespace: true\` has no name to take. It takes the ` +
-          "router's `basePath`, or else the name of the folder of a router file, unless " +
-          'that folder names a path parameter. Give `namespace` a string.',
+      throw failure(
+        `${shownSource(file)}: \`namespace: true\` has no name to take. On a subrouter ` +
+          "it takes the router's `baseRoute`, or else the name of the folder of its router " +
+          'file, unless that folder names a path parameter. Give `namespace` a string.',
       );
     }
-    if (!NAMESPACE_NAME.test(name)) {
-      throw new Error(
-        `${shown(callsiteFile)}: its namespace, ${notANamespaceName(name)} Give ` +
-          '`namespace` a string.',
-      );
-    }
-    return name;
+    return checked(name);
   })();
-  const effectiveNamespaceChain = ownNamespaceSegment
-    ? [...parentNamespaceChain, ownNamespaceSegment]
-    : parentNamespaceChain;
-  return { definedAtDir, rootDirectories, effectiveBasePath, effectiveNamespaceChain };
+  const namespaceChain = ownNamespaceSegment ? [...chainAbove, ownNamespaceSegment] : chainAbove;
+  return {
+    routerFile: file,
+    routerSite: router.site,
+    folder,
+    basePath,
+    namespaceChain,
+    order: router.order,
+  };
 }
 
-/** A router's layout, as the routers under it read it. */
-export function storeOf(
-  callsiteFile: string,
-  layout: Layout,
-  order: DynamicModule | undefined,
-): ParentStore {
-  return {
-    order,
-    parentRouterFile: callsiteFile,
-    parentBasePath: trimSlashes(layout.effectiveBasePath),
-    parentModuleDir: layout.definedAtDir,
-    parentRootDirectories: layout.rootDirectories,
-    parentNamespaceChain: layout.effectiveNamespaceChain,
-  };
+/** The last segment of a route: `v1/shared` is `shared`; `''` at the root. */
+function lastSegment(route: string): string {
+  return joinRoute(route).split('/').at(-1)!;
 }

@@ -1,9 +1,10 @@
 import { Inject } from '@nestjs/common';
-import { decorated, endpoint } from 'nestjs-endpoints';
+import { decorated } from 'nestjs-endpoints';
+import router from '../router';
 import { UserRepository } from './user.repository';
 import { UserRepositoryToken } from './user.repository.token';
 
-export default endpoint.mutation({
+export default router.mutation({
   inject: {
     userRepository: decorated<UserRepository>(Inject(UserRepositoryToken)),
   },

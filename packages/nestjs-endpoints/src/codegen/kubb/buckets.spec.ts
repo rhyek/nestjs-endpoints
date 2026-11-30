@@ -1,10 +1,17 @@
 import { describe, expect, test } from 'vitest';
+import { documentOfDescriptors } from '../../../test/client-source';
 import type { EndpointDescriptor } from '../../descriptors';
 import {
   buildClientObjectExpression,
   operationSourceName,
   stripNamespaceFromFlatName,
 } from './buckets';
+
+/** The client object expression of `descriptors`, whose operations are as they declare them. */
+const expressionOf = (
+  params: Omit<Parameters<typeof buildClientObjectExpression>[0], 'document'>,
+) =>
+  buildClientObjectExpression({ ...params, document: documentOfDescriptors(params.descriptors) });
 
 /** A minimal descriptor for the bucket builder. */
 function descriptor(
@@ -13,12 +20,11 @@ function descriptor(
   return {
     kind: 'query',
     method: 'post',
-    path: '/',
+    url: '/',
     pathParams: [],
     namespaceChain: [],
     tags: [],
-    summary: '',
-    outputs: [],
+    status: 200,
     ...fields,
   };
 }
@@ -36,16 +42,16 @@ const hook = (src: string) => `H(${src})`;
 
 describe('buildClientObjectExpression', () => {
   test('nests namespaced ops and pairs plain + hook forms with stripped names', () => {
-    const expr = buildClientObjectExpression({
+    const expr = expressionOf({
       descriptors: [
         descriptor({
           operationId: 'AuthLogin',
           method: 'post',
-          path: '/auth/login',
+          url: '/auth/login',
         }),
         descriptor({
           operationId: 'ShopCartAdd',
-          path: '/shop/cart/add',
+          url: '/shop/cart/add',
           namespaceChain: ['shop', 'cart'],
         }),
       ],
@@ -68,12 +74,12 @@ describe('buildClientObjectExpression', () => {
   });
 
   test('axios-only build (no hookAccess) omits the hook form', () => {
-    const expr = buildClientObjectExpression({
+    const expr = expressionOf({
       descriptors: [
         descriptor({
           operationId: 'AuthLogin',
           method: 'post',
-          path: '/auth/login',
+          url: '/auth/login',
         }),
       ],
       tagDescriptions: noTags,
@@ -86,11 +92,11 @@ describe('buildClientObjectExpression', () => {
   });
 
   test('quotes bucket / method keys that are not safe identifiers', () => {
-    const expr = buildClientObjectExpression({
+    const expr = expressionOf({
       descriptors: [
         descriptor({
           operationId: 'CheckIn',
-          path: '/a',
+          url: '/a',
           namespaceChain: ['check-out'],
         }),
       ],
@@ -104,10 +110,10 @@ describe('buildClientObjectExpression', () => {
 
   test('throws when two operations resolve to the same wrapper property', () => {
     expect(() =>
-      buildClientObjectExpression({
+      expressionOf({
         descriptors: [
-          descriptor({ operationId: 'Thing', path: '/foo' }),
-          descriptor({ operationId: 'Thing', path: '/bar' }),
+          descriptor({ operationId: 'Thing', url: '/foo' }),
+          descriptor({ operationId: 'Thing', url: '/bar' }),
         ],
         tagDescriptions: noTags,
         plainAccess: plain,
@@ -117,29 +123,29 @@ describe('buildClientObjectExpression', () => {
     ).toThrow(/resolve to the same wrapper property/);
   });
 
-  test('tells each operation whether it carries request data', () => {
-    const target = (src: string, t: { method: string; hasRequest: boolean }) =>
-      `${src}:${t.method}:${t.hasRequest}`;
-    const expr = buildClientObjectExpression({
+  test('tells each operation its kind, and whether it carries request data', () => {
+    const target = (src: string, t: { kind: string; hasRequest: boolean }) =>
+      `${src}:${t.kind}:${t.hasRequest}`;
+    const expr = expressionOf({
       descriptors: [
-        descriptor({ operationId: 'None', path: '/none' }),
-        descriptor({ operationId: 'Query', path: '/query', query }),
-        descriptor({ operationId: 'Cookie', path: '/cookie' }),
+        descriptor({ operationId: 'None', url: '/none' }),
+        descriptor({ operationId: 'Query', url: '/query', query }),
+        descriptor({ operationId: 'Cookie', url: '/cookie' }),
         descriptor({
           operationId: 'Item',
-          path: '/item/{id}',
+          url: '/item/{id}',
           pathParams: [{ name: 'id', schema: { type: 'string' } }],
         }),
         descriptor({
           operationId: 'Ref',
           method: 'get',
-          path: '/ref',
+          url: '/ref',
           query,
         }),
-        descriptor({ operationId: 'Body', path: '/body', input }),
+        descriptor({ operationId: 'Body', kind: 'mutation', url: '/body', input }),
         descriptor({
           operationId: 'BodyRef',
-          path: '/body-ref',
+          url: '/body-ref',
           input: {
             json: { $ref: '#/components/schemas/BodyRefInput' },
             components: { BodyRefInput: { type: 'object' } },
@@ -151,31 +157,31 @@ describe('buildClientObjectExpression', () => {
       hookAccess: null,
       rootExtras: [],
     });
-    expect(expr).toContain('none: none:post:false');
-    expect(expr).toContain('query: query:post:true');
+    expect(expr).toContain('none: none:query:false');
+    expect(expr).toContain('query: query:query:true');
     // Neither path parameters, query nor input: no request argument.
-    expect(expr).toContain('cookie: cookie:post:false');
+    expect(expr).toContain('cookie: cookie:query:false');
     // Path parameters alone count.
-    expect(expr).toContain('item: item:post:true');
-    expect(expr).toContain('ref: ref:get:true');
-    expect(expr).toContain('body: body:post:true');
-    expect(expr).toContain('bodyRef: bodyRef:post:true');
+    expect(expr).toContain('item: item:query:true');
+    expect(expr).toContain('ref: ref:query:true');
+    expect(expr).toContain('body: body:mutation:true');
+    expect(expr).toContain('bodyRef: bodyRef:query:true');
   });
 
   test('a query carries request data only through its search parameters', () => {
     const target = (src: string, t: { hasRequest: boolean }) => `${src}:${t.hasRequest}`;
-    const expr = buildClientObjectExpression({
+    const expr = expressionOf({
       descriptors: [
         // `query: z.object({})`: no search parameters, which Kubb gives no
         // request argument.
         descriptor({
           operationId: 'EmptyQuery',
-          path: '/empty-query',
+          url: '/empty-query',
           query: { ...query, parameters: [] },
         }),
         descriptor({
           operationId: 'PathOnly',
-          path: '/path-only/{id}',
+          url: '/path-only/{id}',
           pathParams: [{ name: 'id', schema: { type: 'string' } }],
         }),
       ],
@@ -188,23 +194,42 @@ describe('buildClientObjectExpression', () => {
     expect(expr).toContain('pathOnly: pathOnly:true');
   });
 
-  test('throws when a namespace segment collides with a reserved root key', () => {
-    expect(() =>
-      buildClientObjectExpression({
-        descriptors: [
-          descriptor({
-            operationId: 'AxiosThing',
-            path: '/x',
-            namespaceChain: ['axios'],
-          }),
-        ],
-        tagDescriptions: noTags,
-        plainAccess: plain,
-        hookAccess: null,
-        rootExtras: [],
-      }),
-    ).toThrow(/reserved/);
-  });
+  // Each client's own root keys: Kubb's `interceptors`, and the axios client's `axios`.
+  test.each(['axios', 'interceptors'])(
+    'throws when a namespace segment is the reserved root key %s',
+    (name) => {
+      expect(() =>
+        expressionOf({
+          descriptors: [descriptor({ operationId: 'Thing', url: '/x', namespaceChain: [name] })],
+          tagDescriptions: noTags,
+          plainAccess: plain,
+          hookAccess: null,
+          rootExtras: [],
+        }),
+      ).toThrow(`Router namespace segment "${name}" collides with a reserved`);
+    },
+  );
+
+  test.each(['axios', 'interceptors'])(
+    'throws when an operation outside any namespace is named the reserved root key %s',
+    (name) => {
+      expect(() =>
+        expressionOf({
+          descriptors: [
+            descriptor({
+              operationId: name[0]!.toUpperCase() + name.slice(1),
+              url: `/${name}`,
+              namespaceChain: [],
+            }),
+          ],
+          tagDescriptions: noTags,
+          plainAccess: plain,
+          hookAccess: null,
+          rootExtras: [],
+        }),
+      ).toThrow(/collides with a reserved client-object/);
+    },
+  );
 });
 
 describe('operationSourceName', () => {
@@ -219,12 +244,12 @@ describe('operationSourceName', () => {
   });
 
   test('the client object refers to the names Kubb generates', () => {
-    const expr = buildClientObjectExpression({
+    const expr = expressionOf({
       descriptors: [
-        descriptor({ operationId: 'OauthOauth2callback', path: '/oauth/oauth2callback' }),
+        descriptor({ operationId: 'OauthOauth2callback', url: '/oauth/oauth2callback' }),
         descriptor({
           operationId: 'ShopV2Users',
-          path: '/shop/v2/users',
+          url: '/shop/v2/users',
           namespaceChain: ['shop', 'v2'],
         }),
       ],

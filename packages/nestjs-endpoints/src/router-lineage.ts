@@ -1,4 +1,4 @@
-// A router's guards and interceptors, and those of the routers above it by `child()`: what it
+// A router's guards and interceptors, and those of the routers above it by `subrouter()`: what it
 // applies to its endpoints, the outermost router's first.
 
 import {
@@ -20,6 +20,7 @@ import {
 } from '@nestjs/common/constants';
 import { ContextIdFactory, ModuleRef, ModulesContainer } from '@nestjs/core';
 import { REQUEST_CONTEXT_ID } from '@nestjs/core/router/request/request-constants';
+import { failure } from './failure';
 import { NamesBesideGuard } from './names-beside.guard';
 
 export type Guard = Type<CanActivate> | CanActivate;
@@ -28,25 +29,25 @@ export type Interceptor = Type<NestInterceptor> | NestInterceptor;
 
 /**
  * The guards and interceptors of a router and of those above it, the outermost first: what a
- * router applies to its endpoints, and the routers made with its `child()` apply to theirs.
+ * router applies to its endpoints, and the routers made with its `subrouter()` apply to theirs.
  */
 export type Lineage = { guards: Guard[]; interceptors: Interceptor[] };
 
 export const NO_LINEAGE: Lineage = { guards: [], interceptors: [] };
 
 /**
- * The lineage of a router: its parent's, then its own guards and interceptors. And the
- * provider that makes its own, which goes where its providers are: each is one instance, for
- * every endpoint under it.
+ * A router's own guards and interceptors, as the routers under it have them after those of the
+ * routers above it. And the provider that makes them, which goes where its providers are: each
+ * is one instance, for every endpoint under it.
  *
  * That provider lists them as NestJS's `@UseGuards()` and `@UseInterceptors()` do, so NestJS
  * makes each as an injectable of its module, by its class: what a test's `overrideGuard()` and
  * `overrideInterceptor()` replace.
  */
-export function lineageOf(
-  parent: Lineage,
-  own: Partial<Lineage> | undefined,
-): { lineage: Lineage; providers: Provider[] } {
+export function lineageOf(own: Partial<Lineage> | undefined): {
+  lineage: Lineage;
+  providers: Provider[];
+} {
   @Injectable()
   class RouterEnhancers {}
   const classes: Record<Method, Type[]> = { canActivate: [], intercept: [] };
@@ -60,8 +61,8 @@ export function lineageOf(
       return forwarding(item, RouterEnhancers, method) as T;
     });
   const lineage: Lineage = {
-    guards: [...parent.guards, ...shared(own?.guards, 'canActivate')],
-    interceptors: [...parent.interceptors, ...shared(own?.interceptors, 'intercept')],
+    guards: shared(own?.guards, 'canActivate'),
+    interceptors: shared(own?.interceptors, 'intercept'),
   };
   if (classes.canActivate.length === 0 && classes.intercept.length === 0) {
     return { lineage, providers: [] };
@@ -100,8 +101,8 @@ function forwarding(cls: Type, enhancers: Type, method: Method): Type {
       if (!this.target && !this.perRequest) {
         const module = this.modules.values().find((m) => m.providers.has(enhancers));
         if (!module) {
-          throw new Error(
-            `nestjs-endpoints: ${cls.name}, a guard or interceptor of a router, runs for an ` +
+          throw failure(
+            `${cls.name}, a guard or interceptor of a router, runs for an ` +
               "endpoint in an app without that router's module. Import the router, not its " +
               'endpoints alone.',
           );

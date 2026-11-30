@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -74,11 +75,12 @@ export class HealthService {
 }
 `;
 
-/** An endpoint file `depth` folders under `src/`. */
-const endpointSource = (depth: number) => `import { endpoint, z } from 'nestjs-endpoints';
+/** An endpoint file `depth` folders under `src/`, built with the router `routerImport` names. */
+const endpointSource = (depth: number, routerImport: string) => `import { z } from 'zod';
 import { HealthService } from '${'../'.repeat(depth)}health.service.js';
+import router from '${routerImport}';
 
-export default endpoint.query({
+export default router.query({
   method: 'get',
   output: z.object({ ok: z.boolean() }),
   inject: { health: HealthService },
@@ -86,60 +88,70 @@ export default endpoint.query({
 });
 `;
 
-// Endpoints with an output map, one of its statuses described, and a router's `params`, which no
-// route serves: the project's build emits their declarations as it does those of its endpoint
+// Endpoints with an output map, one of its statuses described, and a subrouter's `path`, which
+// no route serves: the project's build emits their declarations as it does those of its endpoint
 // files, and fails on a type it cannot name from outside the package.
-const declaredSource = `import { EndpointRouter, endpoint, z } from 'nestjs-endpoints';
+const declaredSource = `import { given, router } from 'nestjs-endpoints';
+import { z } from 'zod';
 
-export const created = endpoint.mutation({
-  path: 'declared/created',
+export const declared = router({ baseRoute: 'declared' });
+
+export const created = declared.mutation({
+  route: 'created',
   input: z.object({ name: z.string() }),
-  output: {
-    201: z.object({ id: z.number() }).meta({ description: 'Created' }),
-    409: z.object({ message: z.string() }),
-  },
-  handler: ({ input, response }) =>
-    input.name ? response(201, { id: 1 }) : response(409, { message: 'taken' }),
+  output: z
+    .discriminatedUnion('result', [
+      z.object({ result: z.literal('created'), id: z.number() }),
+      z.object({ result: z.literal('taken'), message: z.string() }),
+    ])
+    .meta({ description: 'Created, or why not' }),
+  handler: ({ input }) =>
+    input.name ? { result: 'created', id: 1 } : { result: 'taken', message: 'taken' },
 });
 
-export const router = EndpointRouter.create({
-  basePath: 'declared',
-  context: { params: z.object({ id: z.coerce.number() }) },
+export const withPath = declared.subrouter({
+  context: { path: z.object({ id: z.coerce.number() }) },
 });
 
-export const viewed = router.endpoint.query({
-  path: ':id/view',
+export const viewed = withPath.query({
+  route: ':id/view',
   output: z.object({ id: z.number() }),
-  handler: ({ params }) => ({ id: params.id }),
+  handler: ({ path }) => ({ id: path.id }),
 });
 
 // A router as a library exports one, with what it expects of the app, as an app lists it, and
 // an endpoint that is given what it expects.
-export const expecting = EndpointRouter.create({
-  basePath: 'expecting',
-  expects: { clock: EndpointRouter.given<{ now(): number }>() },
+export const expecting = router({
+  baseRoute: 'expecting',
+  expects: { clock: given<{ now(): number }>() },
 });
 
-export const timed = expecting.endpoint.query({
-  path: 'at',
+export const timed = expecting.query({
+  route: 'at',
   output: z.object({ at: z.number() }),
   handler: ({ clock }) => ({ at: clock.now() }),
 });
 
-export const placed = expecting.register({ basePath: 'placed' });
+export const placed = expecting.register({ baseRoute: 'placed' });
+`;
+
+// The app's root router, as Getting started writes it in `src/endpoints/router.ts`.
+const rootRouterSource = `import { router } from 'nestjs-endpoints';
+import { Clock, HealthService, Probe } from '../health.service.js';
+
+export default router({
+  providers: [Clock, HealthService, Probe],
+});
 `;
 
 // What Getting started adds to the app module. `watch` is the app's own choice: the specs turn
 // it on through the environment, for the runtimes that need it. So are its clients, which only
 // the specs about them ask for: every other spec has an app that declares none.
 const routerImports = `import { NestjsEndpoints } from 'nestjs-endpoints';
-import { Clock, HealthService, Probe } from './health.service.js';`;
+import router from './endpoints/router.js';`;
 const routerModule = `imports: [
     NestjsEndpoints.forRoot({
-      router: {
-        rootDirectory: './endpoints',
-        providers: [Clock, HealthService, Probe],
-      },
+      router,
       watch: process.env.WATCH === 'true',
       clients: process.env.ROOT_CLIENTS
         ? () => [{ type: 'axios', outputFile: process.cwd() + '/generated/root-client.ts' }]
@@ -202,15 +214,11 @@ function lastServed(output: string): Served | undefined {
   return ROUTES.filter((route) => statuses[route] === 200);
 }
 
-// A router for a folder of endpoints, which gives them a namespace in the generated client.
-// A nested router is a module of its own, so it provides what its endpoints inject.
-const routerSource = (depth: number) => `import { EndpointRouter } from 'nestjs-endpoints';
-import { Clock, HealthService } from '${'../'.repeat(depth)}health.service.js';
+// A subrouter of the root router for a folder of endpoints, which gives them a namespace in the
+// generated client. Its endpoints have what the root router provides.
+const routerSource = (depth: number) => `import router from '${'../'.repeat(depth)}router.js';
 
-export default EndpointRouter.create({
-  namespace: true,
-  providers: [Clock, HealthService],
-});
+export default router.subrouter({ namespace: true });
 `;
 
 /** A process the specs started in the project, and what it has printed. */
@@ -232,7 +240,8 @@ export type NestProject = Awaited<ReturnType<typeof createNestProject>>;
 
 /**
  * Makes the project in a temporary directory: `nest new`, then nestjs-endpoints installed and
- * set up in the app module. It has no endpoint files yet, only `src/declared.ts`.
+ * set up in the app module, with its root router. It has no endpoint files yet, only
+ * `src/declared.ts`.
  */
 export async function createNestProject(prefix: string) {
   const directory = await createInstalledProject(prefix);
@@ -294,12 +303,38 @@ export async function createNestProject(prefix: string) {
   await writeFile(path.join(directory, 'src/main.ts'), mainSource);
   await writeFile(path.join(directory, 'src/declared.ts'), declaredSource);
 
-  const endpointFile = (route: string) =>
-    path.join(directory, `src/endpoints/${route}.endpoint.ts`);
+  const endpointsFolder = path.join(directory, 'src/endpoints');
+  const rootRouterFile = path.join(endpointsFolder, 'router.ts');
+  const writeRootRouter = async () => {
+    await mkdir(endpointsFolder, { recursive: true });
+    await writeFile(rootRouterFile, rootRouterSource);
+  };
+  await writeRootRouter();
+
+  const endpointFile = (route: string) => path.join(endpointsFolder, `${route}.endpoint.ts`);
+
+  /**
+   * The import of the router an endpoint file in `folders` under `src/endpoints` is built with:
+   * the nearest `router.ts` in its folder or above it, the root router's at the latest.
+   */
+  function routerImportFor(folders: string[]): string {
+    let up = 0;
+    while (
+      up < folders.length &&
+      !existsSync(path.join(endpointsFolder, ...folders.slice(0, folders.length - up), 'router.ts'))
+    ) {
+      up++;
+    }
+    return `${'../'.repeat(up) || './'}router.js`;
+  }
 
   async function addEndpoint(route: string) {
+    const folders = route.split('/').slice(0, -1);
     await mkdir(path.dirname(endpointFile(route)), { recursive: true });
-    await writeFile(endpointFile(route), endpointSource(route.split('/').length));
+    await writeFile(
+      endpointFile(route),
+      endpointSource(folders.length + 1, routerImportFor(folders)),
+    );
   }
 
   /**
@@ -368,11 +403,19 @@ export async function createNestProject(prefix: string) {
     /** The package's `postinstall`, run in the project. */
     postinstall,
 
-    /** Gives the folder `src/endpoints/<folder>` a `router.ts`, with a namespace. */
+    /**
+     * Gives the folder `src/endpoints/<folder>` a `router.ts`, a subrouter with a namespace, and
+     * has the endpoint files in it import it, as they are built with the router of their folder.
+     */
     async addRouter(folder: string) {
-      const file = path.join(directory, 'src/endpoints', folder, 'router.ts');
+      const file = path.join(endpointsFolder, folder, 'router.ts');
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, routerSource(folder.split('/').length + 1));
+      await writeFile(file, routerSource(folder.split('/').length));
+      for (const name of await readdir(path.dirname(file))) {
+        if (name.endsWith('.endpoint.ts')) {
+          await addEndpoint(`${folder}/${name.slice(0, -'.endpoint.ts'.length)}`);
+        }
+      }
     },
 
     /** The client the app generated when it last started with `CODEGEN` set, if it has. */
@@ -381,12 +424,18 @@ export async function createNestProject(prefix: string) {
 
     /**
      * The request functions of the client the app declares in `forRoot` when `ROOT_CLIENTS`
-     * is set, if it was written.
+     * is set, its queries' and its mutations', if it was written.
      */
-    rootClient: () =>
-      readFile(path.join(directory, 'generated/root-client/clients.ts'), 'utf-8').catch(
-        () => undefined,
-      ),
+    async rootClient() {
+      const read = (kind: string) =>
+        readFile(path.join(directory, `generated/root-client/clients/${kind}.ts`), 'utf-8').catch(
+          () => undefined,
+        );
+      const modules = [await read('queries'), await read('mutations')].filter(
+        (m) => m !== undefined,
+      );
+      return modules.length ? modules.join('\n') : undefined;
+    },
 
     /**
      * Every file of the project that a run of the app could add to or change: all but its
@@ -410,11 +459,12 @@ export async function createNestProject(prefix: string) {
       return nested.flat().sort();
     },
 
-    /** Only the endpoint files of `routes`, and nothing built. */
+    /** Only the root router and the endpoint files of `routes`, and nothing built. */
     async endpoints(...routes: Route[]) {
-      await rm(path.join(directory, 'src/endpoints'), { recursive: true, force: true });
+      await rm(endpointsFolder, { recursive: true, force: true });
       await rm(path.join(directory, 'dist'), { recursive: true, force: true });
       await rm(path.join(directory, 'generated'), { recursive: true, force: true });
+      await writeRootRouter();
       for (const route of routes) {
         await addEndpoint(route);
       }

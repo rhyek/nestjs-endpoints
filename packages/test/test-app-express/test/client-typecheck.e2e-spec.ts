@@ -1,9 +1,12 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Headers, Module, Type } from '@nestjs/common';
+import { Module, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { decorated, endpoint, EndpointRouter, setupCodegen, z } from 'nestjs-endpoints';
+import { setupCodegen } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { AppModule } from '../src/app.module';
+import clinicsRouter from '../src/clinics/router';
+import api from './api';
 import { run } from './installed-project';
 
 const appDirectory = path.resolve(import.meta.dirname, '..');
@@ -28,6 +31,14 @@ const strict = {
   noUncheckedSideEffectImports: true,
 };
 
+/** Whether `wrapper` exports a name of its own `name`, declared or re-exported from its folder. */
+function exportsOwn(wrapper: string, name: string): boolean {
+  return new RegExp(
+    `^export (?:(?:type|const|class) ${name}\\b|(?:type )?\\{[^}]*\\b${name}\\b[^}]*\\} from '\\./)`,
+    'm',
+  ).test(wrapper);
+}
+
 describe(
   'a generated client, compiled by a front end with strict settings',
   { timeout: 120_000 },
@@ -43,13 +54,14 @@ describe(
 
     afterEach(() => rm(dir, { recursive: true, force: true }));
 
-    /** Writes both kinds of client for `module` into `dir`, and compiles them. */
+    /** Writes every kind of client for `module` into `dir`, and compiles them. */
     async function compiled(module: Type) {
       const app = await NestFactory.create(module, { logger: false });
       try {
         await setupCodegen(app, {
           clients: [
             { type: 'axios', outputFile: path.join(dir, 'axios-client.ts') },
+            { type: 'fetch', outputFile: path.join(dir, 'fetch-client.ts') },
             { type: 'react-query', outputFile: path.join(dir, 'react-query-client.tsx') },
           ],
         });
@@ -80,15 +92,15 @@ describe(
     test('of an app with one query and one mutation', async () => {
       @Module({
         controllers: [
-          endpoint.query({
-            path: '/fruits/:fruitId/view',
-            params: z.object({ fruitId: z.coerce.number() }),
+          api.query({
+            route: '/fruits/:fruitId/view',
+            path: z.object({ fruitId: z.coerce.number() }),
             query: z.object({ ripe: z.stringbool().optional() }),
             output: z.object({ name: z.string(), color: z.string() }),
             handler: () => ({ name: 'apple', color: 'red' }),
           }),
-          endpoint.mutation({
-            path: '/fruits/add',
+          api.mutation({
+            route: '/fruits/add',
             input: z.object({ name: z.string(), color: z.string() }),
             output: z.object({ id: z.number() }),
             handler: () => ({ id: 1 }),
@@ -103,8 +115,8 @@ describe(
     test('of an app with an endpoint at its root, which the client calls `root`', async () => {
       @Module({
         controllers: [
-          endpoint.query({
-            path: '/',
+          api.query({
+            route: '/',
             method: 'get',
             output: z.object({ ok: z.boolean() }),
             handler: () => ({ ok: true }),
@@ -115,52 +127,126 @@ describe(
 
       expect(await compiled(RootModule)).toBe('');
       expect(await readFile(path.join(dir, 'axios-client.ts'), 'utf-8')).toContain(
-        'root: bindClient(_ops.root, _client)',
+        'root: _bind.client(_ops.root, _query)',
       );
     });
 
+    test("of an app whose operations' types have the names of the client's own types", async () => {
+      // Each of the client's own types, `QueryOperationOptions` and `MutationOperationOptions`,
+      // is the request type of one of these: a query and a mutation.
+      const named = (route: string) =>
+        (route.startsWith('/mutation') ? api.mutation : api.query)({
+          route,
+          input: z.object({ name: z.string() }),
+          output: z.object({ id: z.number() }),
+          handler: () => ({ id: 1 }),
+        });
+      @Module({
+        controllers: [named('/query-operation'), named('/mutation-operation')],
+      })
+      class NamesModule {}
+
+      expect(await compiled(NamesModule)).toBe('');
+      const wrapper = await readFile(path.join(dir, 'react-query-client.tsx'), 'utf-8');
+      for (const name of ['QueryOperationOptions', 'MutationOperationOptions']) {
+        // The client leaves its own out, and the operation's is the one exported.
+        expect(exportsOwn(wrapper, name)).toBe(false);
+      }
+    });
+
+    test("of an app whose schemas have the names of the client's own types", async () => {
+      @Module({
+        controllers: [
+          api.mutation({
+            route: '/plans/save',
+            input: z.object({ name: z.string() }).meta({ id: 'MutationOperationOptions' }),
+            output: z.object({ saved: z.boolean() }).meta({ id: 'QueryRetry' }),
+            handler: () => ({ saved: true }),
+          }),
+        ],
+      })
+      class SchemaModule {}
+
+      expect(await compiled(SchemaModule)).toBe('');
+      const wrapper = await readFile(path.join(dir, 'fetch-client.ts'), 'utf-8');
+      expect(exportsOwn(wrapper, 'MutationOperationOptions')).toBe(false);
+      expect(exportsOwn(wrapper, 'QueryRetry')).toBe(false);
+      expect(exportsOwn(wrapper, 'QueryOperationOptions')).toBe(true);
+    });
+
+    test("of an app whose schemas have the names of the client's errors, config and type", async () => {
+      // Kubb names a schema's type in PascalCase: `response-error` is `ResponseError` too.
+      const ids = [
+        'response-error',
+        'ConnectionError',
+        'RequestSchema',
+        'ApiClient',
+        'ApiClientConfig',
+      ];
+      @Module({
+        controllers: ids.map((id, index) =>
+          api.mutation({
+            route: `/named/${index}`,
+            input: z.object({ name: z.string() }).meta({ id }),
+            handler: () => null,
+          }),
+        ),
+      })
+      class SchemaModule {}
+
+      expect(await compiled(SchemaModule)).toBe('');
+      for (const file of ['axios-client.ts', 'fetch-client.ts', 'react-query-client.tsx']) {
+        const wrapper = await readFile(path.join(dir, file), 'utf-8');
+        for (const name of [
+          'ResponseError',
+          'ConnectionError',
+          'RequestSchema',
+          'ApiClient',
+          'ApiClientConfig',
+        ]) {
+          expect(exportsOwn(wrapper, name), `${file}: ${name}`).toBe(false);
+        }
+        // Their guards have names of their own.
+        expect(exportsOwn(wrapper, 'isResponseError'), file).toBe(true);
+        expect(exportsOwn(wrapper, 'isConnectionError'), file).toBe(true);
+      }
+    });
+
+    test("of an app with none of the client's names, which exports them all", async () => {
+      @Module({
+        controllers: [
+          api.query({
+            route: '/plain',
+            output: z.object({ ok: z.boolean() }),
+            handler: () => ({ ok: true }),
+          }),
+        ],
+      })
+      class PlainModule {}
+
+      expect(await compiled(PlainModule)).toBe('');
+      const wrapper = await readFile(path.join(dir, 'react-query-client.tsx'), 'utf-8');
+      for (const name of [
+        'ResponseError',
+        'isResponseError',
+        'ConnectionError',
+        'isConnectionError',
+        'RequestSchema',
+        'ApiClient',
+        'ApiClientConfig',
+        'QueryRetry',
+        'QueryOperationOptions',
+        'MutationOperationOptions',
+      ]) {
+        expect(exportsOwn(wrapper, name), name).toBe(true);
+      }
+    });
+
     test("of an app whose router lists another's, with params, a query and a body under both", async () => {
-      const shared = EndpointRouter.create({
-        endpoints: (): Type[] => [view, rename],
-        basePath: 'shared',
-        namespace: 'shared',
-        description: 'What the apps share',
-        expects: { tenant: EndpointRouter.given<string>() },
-      });
-      const view = shared.endpoint.query({
-        path: 'items/:itemId/view',
-        method: 'get',
-        params: z.object({ itemId: z.coerce.number() }),
-        query: z.object({ verbose: z.stringbool().optional() }),
-        output: z.object({ id: z.number(), tenant: z.string(), clinic: z.number() }),
-        handler: ({ params, tenant }) => ({
-          id: params.itemId,
-          tenant,
-          clinic: (params as unknown as { clinicId: number }).clinicId,
-        }),
-      });
-      const rename = shared.endpoint.mutation({
-        path: 'items/:itemId/rename',
-        params: z.object({ itemId: z.coerce.number() }),
-        input: z.object({ name: z.string().min(1) }),
-        output: { 200: z.object({ name: z.string() }), 409: z.object({ taken: z.literal(true) }) },
-        handler: ({ input, response }) =>
-          input.name === 'taken'
-            ? response(409, { taken: true })
-            : response(200, { name: input.name }),
-      });
       @Module({
         imports: [
-          EndpointRouter.create({
-            endpoints: [],
-            basePath: 'clinics/:clinicId',
-            namespace: 'clinics',
-            context: {
-              params: z.object({ clinicId: z.coerce.number() }),
-              injectOnRequest: { tenant: decorated<string>(Headers('x-tenant')) },
-            },
-            routers: [shared.register({ basePath: 'common' })],
-          }),
+          // Lists the shared router under its own base path, with what its endpoints expect.
+          clinicsRouter,
         ],
       })
       class ListingModule {}

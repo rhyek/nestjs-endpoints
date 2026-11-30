@@ -1,4 +1,4 @@
-import { EndpointRouter } from '../../../../../../../src/endpoint-router';
 import { hooks } from '../../../log';
+import plain from '../router';
 
-export default EndpointRouter.create({ ...hooks('leaf') });
+export default plain.subrouter({ ...hooks('leaf') });

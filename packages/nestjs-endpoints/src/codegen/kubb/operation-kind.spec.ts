@@ -1,18 +1,23 @@
 import { describe, expect, test } from 'vitest';
+import { documentOfDescriptors } from '../../../test/client-source';
 import type { EndpointDescriptor } from '../../descriptors';
-import { kindOverrides, operationKinds } from './operation-kind';
+import { reactQueryKinds } from './operation-kind';
+
+const operationKinds = (...args: Parameters<typeof reactQueryKinds>) =>
+  reactQueryKinds(...args).helperKinds;
+const kindOverrides = (...args: Parameters<typeof reactQueryKinds>) =>
+  reactQueryKinds(...args).overrides;
 
 /** A minimal descriptor for the kind classifier. */
 function descriptor(
-  fields: Pick<EndpointDescriptor, 'operationId' | 'kind' | 'method' | 'path'> &
+  fields: Pick<EndpointDescriptor, 'operationId' | 'kind' | 'method' | 'url'> &
     Partial<EndpointDescriptor>,
 ): EndpointDescriptor {
   return {
     pathParams: [],
     namespaceChain: [],
     tags: [],
-    summary: '',
-    outputs: [],
+    status: 200,
     ...fields,
   };
 }
@@ -22,21 +27,21 @@ const descriptors = [
     operationId: 'Greet',
     kind: 'query',
     method: 'get',
-    path: '/greet',
+    url: '/greet',
     tags: ['public'],
   }),
   descriptor({
     operationId: 'AuthLogin',
     kind: 'mutation',
     method: 'post',
-    path: '/auth/login',
+    url: '/auth/login',
     tags: ['auth'],
   }),
   descriptor({
     operationId: 'Upload',
     kind: 'mutation',
     method: 'put',
-    path: '/upload',
+    url: '/upload',
     namespaceChain: ['internal'],
     input: { json: { type: 'object' }, components: {} },
   }),
@@ -44,12 +49,14 @@ const descriptors = [
     operationId: 'Find',
     kind: 'query',
     method: 'post',
-    path: '/find',
+    url: '/find',
   }),
 ];
 
 type Options = Parameters<typeof operationKinds>[1];
-const kinds = (options: Options) => Object.fromEntries(operationKinds(descriptors, options));
+const document = documentOfDescriptors(descriptors);
+const kinds = (options: Options) =>
+  Object.fromEntries(operationKinds(descriptors, options, document));
 
 describe('operationKinds', () => {
   test('takes the kind of the builder, whatever the method', () => {
@@ -104,6 +111,24 @@ describe('operationKinds', () => {
     });
   });
 
+  test('a method pattern matches as Kubb matches it, whatever its case', () => {
+    const notPosts = { Greet: 'query', Upload: 'mutation' };
+    expect(kinds({ exclude: [{ type: 'method', pattern: 'POST' }] })).toEqual(notPosts);
+    expect(kinds({ exclude: [{ type: 'method', pattern: /^post$/ }] })).toEqual(notPosts);
+  });
+
+  test('an extension filter sees only the x- keys of an operation', () => {
+    expect(kinds({ exclude: [{ type: 'extension', key: 'operationId' }] })).toEqual(
+      kinds(undefined),
+    );
+    expect(
+      kinds({ include: [{ type: 'extension', key: 'x-endpoint-kind', value: 'query' }] }),
+    ).toEqual({
+      Greet: 'query',
+      Find: 'query',
+    });
+  });
+
   test('include keeps only what some filter matches', () => {
     expect(kinds({ include: [{ type: 'tag', pattern: 'public' }] })).toEqual({ Greet: 'query' });
     // As in Kubb: a schema-only include matches no operation.
@@ -149,7 +174,7 @@ describe('kindOverrides', () => {
   });
 
   test("claims each operation's method for its builder's kind alone", () => {
-    expect(kindOverrides(descriptors, undefined)).toEqual([
+    expect(kindOverrides(descriptors, undefined, document)).toEqual([
       {
         type: 'operationId',
         pattern: only('Greet'),
@@ -191,11 +216,15 @@ describe('kindOverrides', () => {
       pattern: 'Find',
       options: { query: false as const, suspense: {} },
     };
-    const overrides = kindOverrides(descriptors, {
-      query: { importPath: 'my-query' },
-      exclude: [{ type: 'tag', pattern: 'auth' }],
-      override: [own],
-    });
+    const overrides = kindOverrides(
+      descriptors,
+      {
+        query: { importPath: 'my-query' },
+        exclude: [{ type: 'tag', pattern: 'auth' }],
+        override: [own],
+      },
+      document,
+    );
     expect(overrides.map((o) => 'pattern' in o && o.pattern)).toEqual([
       only('Greet'),
       only('Upload'),
@@ -214,6 +243,21 @@ describe('kindOverrides', () => {
     expect(overrides[3]).toBe(own);
   });
 
+  test("ends the key of a user's override with the request's headers", () => {
+    const own = () => ['"v2"'];
+    const [greet, auth] = kindOverrides(
+      descriptors,
+      { override: [{ type: 'operationId', pattern: 'Greet', options: { queryKey: own } }] },
+      document,
+    );
+    const key = greet.options.queryKey as (props: unknown) => unknown[];
+    expect(key({ node: { parameters: [{ in: 'header' }] } })).toEqual([
+      '"v2"',
+      expect.stringContaining('[{ headers }]'),
+    ]);
+    expect(auth.options).not.toHaveProperty('queryKey');
+  });
+
   test.each([
     ['A.b', ['AXb', 'Ab']],
     ['a+b', ['aab', 'ab']],
@@ -223,10 +267,8 @@ describe('kindOverrides', () => {
     ['[ab]', ['a', 'b']],
     ['a\\b', ['a\\\\b', 'ab']],
   ])('matches the operation id %s literally', (operationId, others) => {
-    const [override] = kindOverrides(
-      [descriptor({ operationId, kind: 'query', method: 'post', path: '/a' })],
-      undefined,
-    );
+    const one = [descriptor({ operationId, kind: 'query', method: 'post', url: '/a' })];
+    const [override] = kindOverrides(one, undefined, documentOfDescriptors(one));
     const pattern = ('pattern' in override && override.pattern) as RegExp;
     expect(pattern.test(operationId)).toBe(true);
     for (const other of others) {

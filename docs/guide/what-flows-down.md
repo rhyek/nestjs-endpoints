@@ -4,21 +4,23 @@ description: What flows down — what a router gives the routers and endpoints u
 
 # What flows down
 
-A router gives what it has to everything under it: the routers made with its `child()`, and
-their endpoints. This page follows one folder, with a router, a child router and one endpoint:
+A router gives what it has to everything under it: its endpoints, its subrouters, and
+theirs. This page follows one folder, with a router, a subrouter and one endpoint:
 
 ```
 src/endpoints/teams/
 ├── router.ts               teams
 └── $teamId/
-    ├── router.ts           $teamId, made with teams' child()
+    ├── router.ts           $teamId, made with teams' subrouter()
     └── invite.endpoint.ts  invite
 ```
 
 ::: code-group
 
 ```ts [teams/router.ts]
-export default EndpointRouter.create({
+import rootRouter from '../router.js';
+
+export default rootRouter.subrouter({
   imports: [DbModule],
   context: { inject: { db: DbService } },
   middleware: [RequestIdMiddleware],
@@ -30,8 +32,8 @@ export default EndpointRouter.create({
 ```ts [teams/$teamId/router.ts]
 import teamsRouter from '../router.js';
 
-export default teamsRouter.child({
-  context: { params: z.object({ teamId: z.uuid() }) },
+export default teamsRouter.subrouter({
+  context: { path: z.object({ teamId: z.uuid() }) },
   middleware: [LoadTeamMiddleware],
   guards: [TeamMemberGuard],
   interceptors: [AuditInterceptor],
@@ -44,18 +46,18 @@ export default teamsRouter.child({
 // src/endpoints/teams/$teamId/invite.endpoint.ts
 import teamRouter from './router.js';
 
-export default teamRouter.endpoint.mutation({
+export default teamRouter.mutation({
   input: z.object({ email: z.email() }),
   guards: [TeamAdminGuard],
-  handler: ({ params, input, db }) =>
+  handler: ({ path, input, db }) =>
     db
       .insert(invites)
-      .values({ teamId: params.teamId, email: input.email }),
+      .values({ teamId: path.teamId, email: input.email }),
 });
 ```
 
 In the diagrams below: <Owner parent>teams</Owner> is the router,
-<Owner child>$teamId</Owner> its child, and <Owner endpoint>invite</Owner> the endpoint.
+<Owner child>$teamId</Owner> its subrouter, and <Owner endpoint>invite</Owner> the endpoint.
 
 ## Context and providers {#context}
 
@@ -64,7 +66,7 @@ The handler receives what every router above it declares in [`context`](./router
 | In the handler | Declared by |
 | --- | --- |
 | `db` | <Owner parent>teams</Owner> `context.inject` |
-| `params.teamId` | <Owner child>$teamId</Owner> `context.params` |
+| `path.teamId` | <Owner child>$teamId</Owner> `context.path` |
 | `input` | <Owner endpoint>invite</Owner> `input` |
 
 <Owner child>$teamId</Owner> also has the `imports` and `providers` of
@@ -72,8 +74,9 @@ The handler receives what every router above it declares in [`context`](./router
 
 ## Lifecycle hooks {#lifecycle}
 
-Each of the three can declare NestJS's lifecycle hooks in `lifecycle`. At each lifecycle event,
-NestJS calls that hook on all three, in this order:
+Each of the three can declare NestJS's
+[lifecycle hooks](https://docs.nestjs.com/fundamentals/lifecycle-events) in `lifecycle`. At each
+lifecycle event, NestJS calls that hook on all three, in this order:
 
 <FlowPair>
 <FlowLane>
@@ -110,7 +113,10 @@ NestJS calls that hook on all three, in this order:
 </FlowLane>
 </FlowPair>
 
-Shutdown runs on `app.close()`, or on a signal once the app calls `enableShutdownHooks()`.
+Shutdown runs on
+[`app.close()`](https://docs.nestjs.com/fundamentals/lifecycle-events#application-shutdown), or on a
+signal once the app calls
+[`enableShutdownHooks()`](https://docs.nestjs.com/fundamentals/lifecycle-events#application-shutdown).
 
 ## Guards and interceptors {#guards}
 
@@ -169,31 +175,19 @@ Each provider, guard and interceptor of a router is one instance, for every endp
 router under it: `SignedInGuard` is made once, with what <Owner parent>teams</Owner> provides
 and imports.
 
-A child router that lists one again has an instance of its own. So does an endpoint, for a
+A subrouter that lists one again has an instance of its own. So does an endpoint, for a
 guard or an interceptor. Both instances run, the parent's first:
 
 ```ts
 // src/endpoints/teams/$teamId/router.ts
-export default teamsRouter.child({
+export default teamsRouter.subrouter({
   // A second SignedInGuard, for this folder.
   guards: [SignedInGuard, TeamMemberGuard],
 });
 ```
 
-## A nested router made with `create()` {#create}
+## A router from another package {#external-routers}
 
-It starts a context and providers of its own. The middleware, guards and interceptors of the
-routers above it still apply to its folder.
-
-| | `child()` | `create()` |
-| --- | --- | --- |
-| `context` | ✓ | |
-| `imports` and `providers` | ✓ | |
-| `middleware`, `guards` and `interceptors` | ✓ | ✓ |
-| Lifecycle order | ✓ | ✓ |
-
-## A router listed in `routers` {#routers}
-
-A router another lists in its [`routers`](./routers.md#a-router-from-another-package) has everything a router
-made with that router's `child()` has, the `context` too, though it was made with `create()`
-in a package of its own.
+A router another lists in its [`externalRouters`](./routers.md#a-router-from-another-package)
+has everything a subrouter of that router has, the `context` too, though it was made with
+`router()` in a package of its own.

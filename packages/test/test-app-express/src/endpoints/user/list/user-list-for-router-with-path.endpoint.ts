@@ -1,7 +1,8 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from '../../router';
 
-export default endpoint.query({
-  path: '/user/list-for-router-with-path',
+export default router.query({
+  route: '/user/list-for-router-with-path',
   output: z.array(
     z.object({
       id: z.number(),

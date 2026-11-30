@@ -10,6 +10,7 @@ import {
   VersioningType,
 } from '@nestjs/common';
 import type { ApplicationConfig, HttpAdapterHost, ModulesContainer } from '@nestjs/core';
+import { failure } from './failure';
 import { type AppRoutes, caseSensitiveOf, namedRequest } from './names-beside';
 import { isUnder, routesOf, underPattern, unversionedVersion } from './route-paths';
 import { trimSlashes } from './url-params';
@@ -36,7 +37,7 @@ export function parseMiddleware(list: RouterMiddlewareList | undefined): {
     ? (handlers.pop() as RouterMiddlewareOptions)
     : undefined;
   if (handlers.some(isMiddlewareOptions)) {
-    throw new Error('EndpointRouter: middleware options object must be the last entry');
+    throw failure("a router's `middleware` takes its options object last.");
   }
   return { handlers: handlers as RouterMiddlewareEntry[], exclude: options?.exclude ?? [] };
 }
@@ -120,8 +121,8 @@ export type StartingApp = {
  * before that of the modules it imports, so a router's runs before that of the routers
  * nested under it.
  *
- * `lineage` is the middleware of the routers above it by `child()`, then its own. A router
- * made with `child()` has the middleware of the routers above it where an app loads it
+ * `lineage` is the middleware of the routers above it by `subrouter()`, then its own. A router
+ * made with `subrouter()` has the middleware of the routers above it where an app loads it
  * without them. It then applies theirs itself, before its own: that of each router above
  * it, up to the first the app has, which applies what is above itself.
  */

@@ -153,6 +153,14 @@ function ancestorsOf(file: string): string[] {
   return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
 }
 
+/** Writes each of `files`, by its path under `directory`, with the folders it is in. */
+export async function writeFiles(directory: string, files: Record<string, string>) {
+  for (const [file, source] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
+    await writeFile(path.join(directory, file), source);
+  }
+}
+
 /** The files under `directory`, relative to it, sorted. */
 export async function filesIn(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { recursive: true, withFileTypes: true });

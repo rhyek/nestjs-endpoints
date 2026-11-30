@@ -3,22 +3,19 @@ import { API_PORT } from './ports';
 // What the developer types, step by step: the files of the two apps as the journey leaves them.
 
 /**
- * `apps/api/src/app.module.ts`, once nestjs-endpoints is set up in it. With `library`, its root
- * router lists the library's, at `libraryAt` if given, and gives it the greeter it expects.
+ * `apps/api/src/endpoints/router.ts`: the API's root router. With `library`, it lists the
+ * library's, at `libraryAt` if given, and gives it the greeter it expects.
  */
-export const appModule = ({
-  onStart = true,
+export const rootRouter = ({
   library = false,
   libraryAt,
 }: {
-  onStart?: boolean;
   library?: boolean;
   libraryAt?: string;
-} = {}) => `import path from 'node:path';
-import { ${library ? 'Injectable, ' : ''}Module } from '@nestjs/common';
-import { NestjsEndpoints } from 'nestjs-endpoints';${
+} = {}) =>
   library
-    ? `
+    ? `import { Injectable } from '@nestjs/common';
+import { router } from 'nestjs-endpoints';
 import { type Greeter, sharedRouter } from 'shared-backend';
 
 @Injectable()
@@ -26,27 +23,39 @@ class ApiGreeter implements Greeter {
   greet(name: string) {
     return 'hello, ' + name;
   }
-}`
-    : ''
 }
+
+export default router({
+  providers: [ApiGreeter],
+  context: { inject: { greeter: ApiGreeter } },
+  externalRouters: [${libraryAt ? `sharedRouter.register({ baseRoute: '${libraryAt}' })` : 'sharedRouter'}],
+});
+`
+    : `import { router } from 'nestjs-endpoints';
+
+export default router();
+`;
+
+/**
+ * `apps/api/src/app.module.ts`, once nestjs-endpoints is set up in it with the root router, and
+ * with `watch` on in development where the API runs under `node --watch`.
+ */
+export const appModule = ({
+  onStart = true,
+  watch = false,
+}: { onStart?: boolean; watch?: boolean } = {}) => `import path from 'node:path';
+import { Module } from '@nestjs/common';
+import { NestjsEndpoints } from 'nestjs-endpoints';
+import router from './endpoints/router.js';
 
 @Module({
   imports: [
     NestjsEndpoints.forRoot({
-      router: ${
-        library
-          ? `{
-        rootDirectory: './endpoints',
-        providers: [ApiGreeter],
-        context: { inject: { greeter: ApiGreeter } },
-        routers: [${libraryAt ? `sharedRouter.register({ basePath: '${libraryAt}' })` : 'sharedRouter'}],
-      }`
-          : "{ rootDirectory: './endpoints' }"
-      },
+      router,
       clients: () => {
         ${onStart ? '' : "console.log('clients() was called');\n        "}const web = path.join(import.meta.dirname, '../../web/src');
         return [{ type: 'react-query', outputFile: path.join(web, 'api-client.tsx') }];
-      },${onStart ? '' : '\n      generateClientsOnStart: false,'}
+      },${onStart ? '' : '\n      generateClientsOnStart: false,'}${watch ? "\n      watch: process.env.NODE_ENV === 'development'," : ''}
     }),
   ],
 })
@@ -100,31 +109,32 @@ export const libraryTsconfig =
     2,
   ) + '\n';
 
+/** `libs/shared-backend/src/index.ts`: what the library gives the APIs of the monorepo. */
+export const libraryIndex = `export { default as sharedRouter, type Greeter } from './endpoints/router.js';
+`;
+
 /**
- * `libs/shared-backend/src/index.ts`: a router of endpoints the monorepo's APIs share. It says
- * what its endpoints are given, and each API says how.
+ * `libs/shared-backend/src/endpoints/router.ts`: a router of endpoints the monorepo's APIs
+ * share. It says what its endpoints are given, and each API says how.
  */
-export const libraryRouter = `import { EndpointRouter } from 'nestjs-endpoints';
+export const libraryRouter = `import { given, router } from 'nestjs-endpoints';
 
 export interface Greeter {
   greet(name: string): string;
 }
 
-export const sharedRouter = EndpointRouter.create({
-  rootDirectory: './endpoints',
-  basePath: 'shared',
+export default router({
+  baseRoute: 'shared',
   namespace: 'shared',
-  expects: { greeter: EndpointRouter.given<Greeter>() },
+  expects: { greeter: given<Greeter>() },
 });
 `;
 
 /** `greetings.endpoint.ts` of the library: what the API's greeter says to each of `names`. */
-export const greetingsEndpoint = (
-  names = ['ada', 'grace'],
-) => `import { z } from 'nestjs-endpoints';
-import { sharedRouter } from '../index.js';
+export const greetingsEndpoint = (names = ['ada', 'grace']) => `import { z } from 'zod';
+import sharedRouter from './router.js';
 
-export default sharedRouter.endpoint.query({
+export default sharedRouter.query({
   output: z.array(z.object({ name: z.string(), text: z.string() })),
   handler: ({ greeter }) =>
     [${names.map((name) => `'${name}'`).join(', ')}].map((name) => ({ name, text: greeter.greet(name) })),
@@ -132,9 +142,10 @@ export default sharedRouter.endpoint.query({
 `;
 
 /** An endpoint of the library the page never calls. */
-export const farewellEndpoint = `import { endpoint, z } from 'nestjs-endpoints';
+export const farewellEndpoint = `import { z } from 'zod';
+import sharedRouter from './router.js';
 
-export default endpoint.query({
+export default sharedRouter.query({
   output: z.object({ text: z.string() }),
   handler: () => ({ text: 'goodbye' }),
 });
@@ -177,13 +188,22 @@ const apples: Fruit[] = [
   ['lime', 'green'],
 ];
 
-/** `fruits/list.endpoint.ts`: three fruits, each with its name and the key `color` names. */
+/**
+ * `fruits/list.endpoint.ts`: three fruits, each with its name and the key `color` names. Built
+ * with the router `router` names: the root's, until the folder has a router of its own.
+ */
 export const listEndpoint = ({
   color = 'color',
   fruits = apples,
-}: { color?: string; fruits?: Fruit[] } = {}) => `import { endpoint, z } from 'nestjs-endpoints';
+  router = '../router.js',
+}: {
+  color?: string;
+  fruits?: Fruit[];
+  router?: string;
+} = {}) => `import { z } from 'zod';
+import router from '${router}';
 
-export default endpoint.query({
+export default router.query({
   output: z.array(z.object({ name: z.string(), ${color}: z.string() })),
   handler: () => [
 ${fruits.map(([name, value]) => `    { name: '${name}', ${color}: '${value}' },`).join('\n')}
@@ -191,19 +211,21 @@ ${fruits.map(([name, value]) => `    { name: '${name}', ${color}: '${value}' },`
 });
 `;
 
-/** An endpoint the page never calls. */
-export const healthEndpoint = `import { endpoint, z } from 'nestjs-endpoints';
+/** An endpoint of the root router's folder the page never calls. */
+export const healthEndpoint = `import { z } from 'zod';
+import router from './router.js';
 
-export default endpoint.query({
+export default router.query({
   method: 'get',
   output: z.object({ ok: z.boolean() }),
   handler: () => ({ ok: true }),
 });
 `;
 
-export const namespacedRouter = `import { EndpointRouter } from 'nestjs-endpoints';
+/** `fruits/router.ts`: a subrouter of the root's, which gives the folder a namespace. */
+export const namespacedRouter = `import router from '../router.js';
 
-export default EndpointRouter.create({ namespace: true });
+export default router.subrouter({ namespace: true });
 `;
 
 /** The fruits the endpoints share, once one of them adds to the list. */
@@ -214,19 +236,21 @@ export const fruitsStore = `export const fruits = [
 ];
 `;
 
-export const storedListEndpoint = `import { endpoint, z } from 'nestjs-endpoints';
+export const storedListEndpoint = `import { z } from 'zod';
+import router from './router.js';
 import { fruits } from './store.js';
 
-export default endpoint.query({
+export default router.query({
   output: z.array(z.object({ name: z.string(), color: z.string() })),
   handler: () => fruits,
 });
 `;
 
-export const addEndpoint = `import { endpoint, z } from 'nestjs-endpoints';
+export const addEndpoint = `import { z } from 'zod';
+import router from './router.js';
 import { fruits } from './store.js';
 
-export default endpoint.mutation({
+export default router.mutation({
   input: z.object({ name: z.string(), color: z.string() }),
   output: z.object({ count: z.number() }),
   handler: ({ input }) => {

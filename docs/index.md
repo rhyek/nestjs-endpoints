@@ -26,13 +26,13 @@ intro:
       details: Derived from where the file sits. There is no decorator to write and no module to add it to.
     - label: Schemas
       value: 'input.quantity: number'
-      details: The request is parsed before the handler runs and arrives typed. The response is checked against output as you type, and again before it is sent, with the keys output doesn't declare stripped.
+      details: Zod schemas parse the request before the handler runs, so it arrives typed. The response is checked against output as you type, and again before it is sent.
     - label: Context
-      value: router.child()
+      value: router.subrouter()
       details: The routers of the folders above hand it their path parameters, providers, per-request values and guards, through every level. A file declares only what is its own.
     - label: Client
       value: client.orders.create()
-      details: A generated axios call and a React Query hook, typed from the same schemas.
+      details: A generated fetch or axios call and a React Query hook, typed from the same schemas.
 
 types:
   handler:
@@ -40,12 +40,12 @@ types:
     title: Your schemas type the handler.
     details: The body, search parameters and path parameters arrive parsed and typed, and so does everything you inject. You write no DTO classes, and no type annotations to keep in step with a schema.
     file: src/endpoints/orders/list.endpoint.ts
-    linkText: Type safety
-    link: /guide/type-safety
+    linkText: Writing an endpoint
+    link: /guide/endpoints
   client:
     eyebrow: Client
     title: Your front end knows the API.
-    details: Generate an axios or React Query client from the same schemas. Routes, request bodies and responses autocomplete as you type, nested the way your routers are, and a change on the server reaches the front end as types.
+    details: Generate a fetch, axios or React Query client from the same schemas. Routes, request bodies and responses autocomplete as you type, nested the way your routers are, and a change on the server reaches the front end as types.
     linkText: Generating clients
     link: /clients/codegen
 
@@ -53,7 +53,7 @@ context:
   row:
     eyebrow: Router context
     title: Declare it once, on the router.
-    details: A router declares what its folder shares, once. Path parameters, providers, per-request values, guards and middleware reach every <span class="endpoint-term">endpoint</span> under it, typed, through as many levels of child routers as your folders have.
+    details: A router declares what its folder shares, once. Path parameters, providers, per-request values, guards, interceptors and middleware reach every <span class="endpoint-term">endpoint</span> under it, typed, through as many levels of subrouters as your folders have.
     linkText: Router context
     link: /guide/router-context
     moreLinks:
@@ -87,7 +87,7 @@ nest:
       text: onModuleInit(), onApplicationBootstrap() and the other lifecycle hooks.
     - term: decorators
       text: Any other method decorator, such as @SetMetadata().
-  file: src/endpoints/admin/refund.endpoint.ts
+  file: src/endpoints/orders/$orderId.refund.endpoint.ts
   linkText: How it fits NestJS
   link: /guide/nestjs
 
@@ -106,6 +106,9 @@ routes:
     route: Route
     client: Generated client
   rows:
+    - file: router.ts
+      depth: 0
+      note: The root router, given to NestjsEndpoints.forRoot.
     - file: health.endpoint.ts
       depth: 0
       method: GET
@@ -152,7 +155,7 @@ features:
     link: /ai/overview
   - icon: 🔁
     title: Queries and mutations
-    details: endpoint.query() and endpoint.mutation() decide whether the React Query client gives an operation a query hook or a mutation hook.
+    details: A router's query() and mutation() decide whether the React Query client gives an operation a query hook or a mutation hook.
     link: /guide/endpoints
   - icon: 🛡️
     title: Solid
@@ -185,7 +188,7 @@ features:
 
 install:
   title: Add it to a NestJS app.
-  details: Install the package, then add NestjsEndpoints.forRoot to your app module. It needs Node.js 24.22, NestJS 12, TypeScript 6 and Zod 4.1 or later, in an ESM project.
+  details: Install the package, make a root router, and give it to NestjsEndpoints.forRoot in your app module. It needs Node.js 24.22+ or 26.9+, and NestJS 12, TypeScript 6 and Zod 4.1 or later, in an ESM project.
   linkText: Get started
   link: /guide/getting-started
 ---

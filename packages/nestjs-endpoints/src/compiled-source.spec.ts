@@ -1,31 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { compiled, sourceMap, write } from '../test/compiled';
 import { sourceDirectoryOf, sourceFileOf, sourceGoneFilter } from './compiled-source';
 
 let root: string;
 let src: string;
 let dist: string;
 
-function write(file: string, content = '') {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content);
-}
-
-const map = (source: string) =>
-  JSON.stringify({ version: 3, sourceRoot: '', sources: [source], mappings: '' });
-
 /** A compiled file in `dist/` with an external source map naming its file in `src/`. */
-function compile(rel: string, opts: { source?: boolean } = {}) {
-  const js = path.join(dist, rel.replace(/\.ts$/, '.js'));
-  const source = path.join(src, rel);
-  write(js, `export {};\n//# sourceMappingURL=${path.basename(js)}.map\n`);
-  write(`${js}.map`, map(path.relative(path.dirname(js), source)));
-  if (opts.source !== false) {
-    write(source);
-  }
-  return js;
-}
+const compile = (rel: string, opts?: { source?: boolean }) => compiled(root, rel, opts);
 
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ne-source-')));
@@ -48,7 +32,7 @@ describe('sourceFileOf', () => {
 
   test('a compiled file is the source its inline source map names', () => {
     const js = path.join(dist, 'a.endpoint.js');
-    const inline = Buffer.from(map('../src/a.endpoint.ts')).toString('base64');
+    const inline = Buffer.from(sourceMap('../src/a.endpoint.ts')).toString('base64');
     write(js, `export {};\n//# sourceMappingURL=data:application/json;base64,${inline}\n`);
     expect(sourceFileOf(js)).toBe(path.join(src, 'a.endpoint.ts'));
   });

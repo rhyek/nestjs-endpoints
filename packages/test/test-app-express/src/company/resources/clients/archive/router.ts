@@ -1,12 +1,6 @@
-import { EndpointRouter } from 'nestjs-endpoints';
-import { OrderLog, OrderModule, recording } from '../../../order';
+import { recording } from '../../../order';
+import clients from '../router';
 
-// Made with `create()`: it inherits nothing from the routers above it, which still apply
-// their guards, interceptors and middleware to it, and start before it.
-export default EndpointRouter.create({
-  imports: [OrderModule],
-  context: {
-    inject: { log: OrderLog },
-  },
-  ...recording('archive'),
-});
+// The deepest router of the tree, with no router under it: the routers above it apply their
+// guards, interceptors and middleware to it, and start before it.
+export default clients.subrouter({ ...recording('archive') });

@@ -6,7 +6,7 @@ const option = recording('option');
 const decorator = recording('decorator');
 
 // Guards and interceptors in `guards` and `interceptors`, and more through `decorators`.
-export default router.endpoint.query({
+export default router.query({
   guards: option.guards,
   interceptors: option.interceptors,
   decorators: [UseGuards(...decorator.guards), UseInterceptors(...decorator.interceptors)],

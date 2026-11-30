@@ -1,9 +1,11 @@
 import { Inject } from '@nestjs/common';
-import { decorated, endpoint, z } from 'nestjs-endpoints';
+import { decorated } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from '../../router';
 import { UserRepository } from '../user.repository';
 import { UserRepositoryToken } from '../user.repository.token';
 
-export const userListNoPath = endpoint.query({
+export default router.query({
   output: z.array(
     z.object({
       id: z.number(),

@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { EndpointDescriptor } from '../descriptors';
-import { sortedCopy } from '../shared-schemas';
 import { sharedState } from '../shared-state';
-import type { JsonSchema } from '../zod-to-openapi';
+import { sortedCopy } from '../sorted-copy';
 
 /**
  * Change detection for generated clients: a hash of everything a client is
@@ -19,17 +18,18 @@ export function hashHeader(hash: string): string {
 }
 
 /**
- * The sha256 (hex) of a client's descriptors, the shared schemas they reach,
- * the namespace descriptions its wrapper prints, its config and the
- * nestjs-endpoints version.
+ * The sha256 (hex) of a client's own OpenAPI document (its endpoints' operations, and the shared
+ * schemas they reach), its descriptors, the namespace descriptions its wrapper prints, its config
+ * and the version of the package that generates it.
  */
 export function clientHash(params: {
+  document: unknown;
   descriptors: EndpointDescriptor[];
-  shared: Record<string, JsonSchema>;
   /** Namespace chain (joined with `/`) → the description above its bucket. */
   tagDescriptions?: Record<string, string>;
   client: { type: string; namespaces?: string[]; options?: unknown };
-  version: string;
+  /** The version of nestjs-endpoints, which pins every Kubb package, by its name. */
+  versions: Record<string, string>;
 }): string {
   return createHash('sha256')
     .update(JSON.stringify(sortedCopy(params)))

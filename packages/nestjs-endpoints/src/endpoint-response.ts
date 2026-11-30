@@ -3,43 +3,33 @@ import type { HttpServer } from '@nestjs/common';
 import { ZodSerializationException } from './exceptions';
 import type { Schema } from './schema-options';
 
-export class EndpointResponse<Status extends number = any, Body = any> {
-  constructor(
-    public status: Status,
-    public body: Body,
-  ) {}
+/** What a handler returned, parsed by the output schema; as it came without `output`. */
+export function parseOutput(result: unknown, outputSchema: Schema | undefined): unknown {
+  if (!outputSchema) {
+    return result;
+  }
+  const parsed = outputSchema.safeParse(result);
+  if (!parsed.success) {
+    throw new ZodSerializationException(parsed.error);
+  }
+  return parsed.data;
 }
 
 /**
- * What a handler returned, as a response whose body the output schema of its status
- * parsed; as it came without `output`.
+ * Sets a response's status and content type, and returns the body to hand Nest to send. A
+ * response that has no body (`hasBody` false: a HEAD's, or a `204` or `205`) gets neither.
  */
-export function toResponse(
-  result: unknown,
-  outputSchemas: ReadonlyMap<number, Schema> | undefined,
-): EndpointResponse {
-  const res = result instanceof EndpointResponse ? result : new EndpointResponse(200, result);
-  if (outputSchemas) {
-    const schema = outputSchemas.get(res.status);
-    if (!schema) {
-      throw new Error(`Did not find schema for status code ${res.status}`);
-    }
-    const parsed = schema.safeParse(res.body);
-    if (!parsed.success) {
-      throw new ZodSerializationException(parsed.error);
-    }
-    res.body = parsed.data;
-  }
-  return res;
-}
-
-/** Sets a response's status and content type, and returns the body to hand Nest to send. */
 export function sendResponse(
   httpAdapter: HttpServer,
   res: unknown,
-  { status, body }: EndpointResponse,
+  status: number,
+  body: unknown,
+  hasBody: boolean,
 ): unknown {
   httpAdapter.status(res, status);
+  if (!hasBody) {
+    return undefined;
+  }
   // A plain object or array is sent as JSON by every adapter; anything else
   // but a string is sent as JSON text, so it gets the JSON content type.
   if (typeof body !== 'string' && !isPlainJson(body)) {

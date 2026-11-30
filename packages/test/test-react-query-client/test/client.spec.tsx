@@ -21,6 +21,16 @@ function SpreadGreet() {
   return <div data-testid="spread-greeting">{data ?? ''}</div>;
 }
 
+/** A query with the headers its endpoint declares: one required, one optional. */
+function TenantPage() {
+  const api = useApiClient();
+  const { data } = api.useTenant(
+    { headers: { 'x-tenant': 'acme', 'x-limit': 2 } },
+    { query: { retry: false } },
+  );
+  return <div data-testid="tenant">{data ? `${data.tenant}:${data.limit}` : ''}</div>;
+}
+
 // How long a test waits for what the app answers to show: Testing Library's and Vitest's default.
 const WAIT = { timeout: 1_000 };
 
@@ -77,7 +87,7 @@ describe('Client', () => {
     }, WAIT);
   });
 
-  test('a POST endpoint.query() is a query, keyed by its search params and body', async () => {
+  test('a POST router.query() is a query, keyed by its search params and body', async () => {
     render(
       <App>
         <SearchPage />
@@ -119,6 +129,17 @@ describe('Client', () => {
       </App>,
     );
     expect(await screen.findByTestId('venue')).toHaveTextContent('venue 3f2b8c1e');
+  });
+
+  test('a query sends the headers its endpoint declares', async () => {
+    render(
+      <App>
+        <TenantPage />
+      </App>,
+    );
+    await vitest.waitFor(() => {
+      expect(screen.getByTestId('tenant')).toHaveTextContent('acme:2');
+    }, WAIT);
   });
 
   test('a spread client still carries its context through ApiClientProvider', async () => {

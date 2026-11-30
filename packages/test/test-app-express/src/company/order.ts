@@ -16,7 +16,7 @@ export class OrderLog {
   readonly entries: string[] = [];
 }
 
-/** Imported by the company router, and by the router of its tree that inherits nothing. */
+/** Imported by the company router, for every router of its tree. */
 @Module({ providers: [OrderLog], exports: [OrderLog] })
 export class OrderModule {}
 

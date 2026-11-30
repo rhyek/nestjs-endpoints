@@ -1,11 +1,12 @@
 import path from 'node:path';
 import { Module } from '@nestjs/common';
 import { NestjsEndpoints } from 'nestjs-endpoints';
+import router from './endpoints/router';
 
 @Module({
   imports: [
     NestjsEndpoints.forRoot({
-      router: { rootDirectory: './endpoints' },
+      router,
       // The React Query client the front end calls the API with, written into its sources as
       // the dev server starts, and by `pnpm codegen`.
       clients: () => [

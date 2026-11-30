@@ -5,7 +5,7 @@ import router from './router';
 
 // Lists a guard and an interceptor of the routers above it again: an instance of its own of
 // each, made with what its router provides.
-export default router.endpoint.query({
+export default router.query({
   guards: [CheckGuard],
   interceptors: [CheckInterceptor],
   injectOnRequest: { request: decorated<Checked>(Req()) },

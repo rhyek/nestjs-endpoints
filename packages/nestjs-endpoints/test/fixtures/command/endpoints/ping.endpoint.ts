@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { endpoint } from '../../../../src/endpoint-fn';
+import router from './router';
 
-export default endpoint.query({
+export default router.query({
   output: z.object({ ok: z.boolean() }),
   handler: () => ({ ok: true }),
 });

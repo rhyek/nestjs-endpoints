@@ -1,12 +1,12 @@
-import { z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import router from './router';
 
-// Declares no params: `venueId` is its router's.
-export default router.endpoint.query({
+// Declares no path: `venueId` is its router's.
+export default router.query({
   output: z.object({ venueId: z.string(), venue: z.string(), tenant: z.string().optional() }),
-  handler: ({ params, venues, tenant }) => ({
-    venueId: params.venueId,
-    venue: venues.nameOf(params.venueId),
+  handler: ({ path, venues, tenant }) => ({
+    venueId: path.venueId,
+    venue: venues.nameOf(path.venueId),
     tenant,
   }),
 });

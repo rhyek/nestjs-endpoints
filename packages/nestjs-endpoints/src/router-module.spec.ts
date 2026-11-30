@@ -9,9 +9,7 @@ import {
   VersioningType,
 } from '@nestjs/common';
 import { ApplicationConfig, HttpAdapterHost } from '@nestjs/core';
-import { empty, start } from '../test/routing';
-import { endpoint } from './endpoint-fn';
-import { EndpointRouter } from './endpoint-router';
+import { start, tree } from '../test/routing';
 import { NestjsEndpoints } from './nestjs-endpoints';
 
 /** What a router's module applies to a consumer, as NestJS gives one to it. */
@@ -46,18 +44,8 @@ describe("a router's module, as the app it is in starts", () => {
     ran.push(request.url);
     next();
   }
-  // `/lanes/list` is beside the parameter of `/lanes/:id`.
-  const withMiddleware = EndpointRouter.create({
-    rootDirectory: empty,
-    basePath: 'lanes/:id',
-    middleware: [lanes],
-    endpoints: [endpoint.query({ path: 'view', handler: () => null })],
-  });
-  const beside = EndpointRouter.create({
-    rootDirectory: empty,
-    basePath: 'lanes',
-    endpoints: [endpoint.query({ path: 'list', handler: () => null })],
-  });
+  let withMiddleware: Promise<DynamicModule>;
+  let beside: Promise<DynamicModule>;
   let app: INestApplicationContext;
   /** What each module applied, and what was warned, as the app configured both. */
   let applied: Awaited<ReturnType<typeof configure>>;
@@ -72,6 +60,15 @@ describe("a router's module, as the app it is in starts", () => {
   }
 
   beforeAll(async () => {
+    // `/lanes/list` is beside the parameter of `/lanes/:id`.
+    const t = await tree({
+      'with-middleware/router.ts': { router: { baseRoute: 'lanes/:id', middleware: [lanes] } },
+      'with-middleware/view.endpoint.ts': { query: { route: 'view', handler: () => null } },
+      'beside/router.ts': { router: { baseRoute: 'lanes' } },
+      'beside/list.endpoint.ts': { query: { route: 'list', handler: () => null } },
+    });
+    withMiddleware = (await t.load('with-middleware/router.ts')).default;
+    beside = (await t.load('beside/router.ts')).default;
     // An app's root, which lets it have two top-level routers.
     app = await start(NestjsEndpoints.forRoot(), withMiddleware, beside);
     app.get(HttpAdapterHost).httpAdapter = adapter as never;

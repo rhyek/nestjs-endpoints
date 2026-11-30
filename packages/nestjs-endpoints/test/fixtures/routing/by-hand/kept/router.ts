@@ -1,4 +1,4 @@
-import { EndpointRouter } from '../../../../../src/endpoint-router';
+import { router } from '../../../../../src/endpoint-router';
 
-// Exported by name: the module that imports it registers it, not the router of a folder above.
-export const kept = EndpointRouter.create();
+// Exported by name only, in the folder of the router above.
+export const kept = router();

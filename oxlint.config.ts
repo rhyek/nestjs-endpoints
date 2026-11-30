@@ -38,6 +38,12 @@ export default defineConfig({
       },
     },
     {
+      // The axios client's runtime, a template the package copies into a generated folder, where
+      // axios is installed. The package doesn't install it, so its types read as `any` here.
+      files: ['packages/nestjs-endpoints/assets/templates/axios-runtime.ts'],
+      rules: { 'typescript/no-redundant-type-constituents': 'off' },
+    },
+    {
       // The `nestjs-endpoints` bin is the one place in the package that is supposed to talk to a
       // terminal.
       files: ['packages/nestjs-endpoints/src/cli.ts'],

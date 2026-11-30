@@ -1,8 +1,9 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from '../router';
 
 // A redirect target, so it must be a GET: the provider sends the browser
 // here with `?code=...&state=...`.
-export default endpoint.query({
+export default router.query({
   method: 'get',
   query: z.object({
     code: z.string().min(1),

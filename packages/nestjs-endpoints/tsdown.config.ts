@@ -5,7 +5,7 @@ import { defineConfig } from 'tsdown';
 // bundled, so `dist/` keeps the layout the package reads itself from (its `package.json`,
 // `../assets/`, `../skills/`).
 export default defineConfig({
-  entry: ['src/**/*.ts', '!src/**/*.spec.ts'],
+  entry: ['src/**/*.ts', '!src/**/*.spec.ts', '!src/**/*.spec-d.ts'],
   root: 'src',
   unbundle: true,
   platform: 'node',

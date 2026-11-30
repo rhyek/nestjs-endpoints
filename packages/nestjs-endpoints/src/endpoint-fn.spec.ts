@@ -1,55 +1,61 @@
-import { Injectable, Module, Req, type Type } from '@nestjs/common';
+import { HttpCode, Module, Req, type Type } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import z from 'zod';
+import clinic, { clinicParams } from '../test/fixtures/routing/unit/$clinicId/router';
+import accounts from '../test/fixtures/routing/unit/accounts/router';
+import clocked from '../test/fixtures/routing/unit/clocked/router';
+import keyless from '../test/fixtures/routing/unit/keyless/router';
+import root from '../test/fixtures/routing/unit/router';
+import { Clock, Service, Users } from '../test/fixtures/routing/unit/services';
+import signedIn, { ofRouter } from '../test/fixtures/routing/unit/signed-in/router';
+import staff from '../test/fixtures/routing/unit/staff/router';
 import { descriptorOf } from './descriptors';
-import { createRouterEndpoint, endpoint, type EndpointBuilders } from './endpoint-fn';
+import { type EndpointRouter, router } from './endpoint-router';
+import { setupOf } from './endpoint-setups';
 import { ZodValidationException } from './exceptions';
 import { decorated } from './injections';
+import type { MethodsMap } from './instance-members';
 import { NamesBesideGuard } from './names-beside.guard';
-import { loneValuesAsArrays } from './object-parameters';
-import { setupOf } from './settings';
+import { parametersReader } from './object-parameters';
+import { handleOf } from './router-handle';
+import type { ObjectSchemaUnion } from './schema-options';
 
-// The reader `loneValuesAsArrays` decides on is wrapped, to count the
+// The reader `parametersReader` decides on is wrapped, to count the
 // decisions and the requests the reader reads.
 vi.mock('./object-parameters', async (importOriginal) => {
   const original = await importOriginal<typeof import('./object-parameters')>();
   return {
     ...original,
-    loneValuesAsArrays: vi.fn((parameters: Parameters<typeof original.loneValuesAsArrays>[0]) => {
-      const read = original.loneValuesAsArrays(parameters);
-      return read && vi.fn(read);
-    }),
+    parametersReader: vi.fn((...args: Parameters<typeof original.parametersReader>) =>
+      vi.fn(original.parametersReader(...args)),
+    ),
   };
 });
-const decide = vi.mocked(loneValuesAsArrays);
+const decide = vi.mocked(parametersReader);
 
-class Service {}
+/** A router's file: the `routerFile` of a setup that finds the endpoints it builds its own. */
+/** Where a router is, as the place it sets an endpoint up with names it. */
+const routerOf = (builder: EndpointRouter<any, any, any>) => {
+  const { file, site } = handleOf(builder);
+  return { routerFile: file, routerSite: site };
+};
 
-const routerFile = '/app/accounts/router.module.ts';
+/** What `decorated()` returns, for the maps the types are asserted on. */
+type Decorated<T> = ReturnType<typeof decorated<T>>;
 
 describe("a router's endpoint builders", () => {
-  test('are the package builders when the router gives nothing', () => {
-    expect(createRouterEndpoint(routerFile, {})).toBe(endpoint);
-    expect(createRouterEndpoint(routerFile, { inject: {}, injectOnRequest: {} })).toBe(endpoint);
-  });
-
   describe('give way to a key the endpoint declares itself', () => {
-    const ofRouter = vi.fn();
     const ofEndpoint = vi.fn();
-    // Typed as the router's own `endpoint` is.
-    const router = createRouterEndpoint(routerFile, {
-      injectOnRequest: { user: decorated(ofRouter) },
-    }) as EndpointBuilders<undefined, { user: ReturnType<typeof decorated<'router'>> }>;
     beforeEach(() => {
       ofRouter.mockClear();
       ofEndpoint.mockClear();
     });
 
-    test('in injectOnRequest, given under a deprecated name too', () => {
-      router.query({
-        path: 'own-on-request',
-        injectMethod: { user: decorated<'endpoint'>(ofEndpoint) },
+    test('in injectOnRequest', () => {
+      signedIn.query({
+        route: 'own-on-request',
+        injectOnRequest: { user: decorated<'endpoint'>(ofEndpoint) },
         handler: ({ user }) => {
           expectTypeOf(user).toEqualTypeOf<'endpoint'>();
           return null;
@@ -60,8 +66,8 @@ describe("a router's endpoint builders", () => {
     });
 
     test('in inject, though the router injects it on request', async () => {
-      const cls = router.query({
-        path: 'own-inject',
+      const cls = signedIn.query({
+        route: 'own-inject',
         inject: { user: Service },
         handler: ({ user }) => {
           expectTypeOf(user).toEqualTypeOf<Service>();
@@ -75,91 +81,93 @@ describe("a router's endpoint builders", () => {
     });
   });
 
+  test('take no key in injectOnRequest that the endpoint declares in inject, in the types', () => {
+    // The handler has one parameter of each name.
+    type Both = { user: Decorated<unknown> };
+    type OfRoot = Parameters<typeof root.query<{ user: typeof Service }, Both>>[0];
+    type OfAccounts = Parameters<typeof accounts.query<{ user: typeof Service }, Both>>[0];
+    expectTypeOf<Both>().not.toExtend<OfRoot['injectOnRequest']>();
+    expectTypeOf<Both>().not.toExtend<OfAccounts['injectOnRequest']>();
+    // A name of its own is taken.
+    type Other = { other: Decorated<unknown> };
+    type Own = Parameters<typeof root.query<{ user: typeof Service }, Other>>[0];
+    expectTypeOf<Other>().toExtend<Own['injectOnRequest']>();
+  });
+
   test.each([
-    ['the package builders', endpoint],
-    ["a router's", createRouterEndpoint(routerFile, { inject: { other: Service } })],
+    ['a router that gives nothing', root],
+    ['a router that gives a context', accounts],
   ])(
     'with %s, refuse a key the endpoint declares in both inject and injectOnRequest',
     (_, builders) => {
       expect(() =>
         builders.query({
-          path: 'both-maps',
+          route: 'both-maps',
           inject: { user: Service },
-          // @ts-expect-error the handler has one parameter of that name
-          injectOnRequest: { user: decorated(vi.fn()) },
+          injectOnRequest: { user: decorated(vi.fn()) } as never,
           handler: () => null,
         }),
       ).toThrow(
-        /endpoint\.query\(\) in .*endpoint-fn\.spec.*: `user` is in both `inject` and `injectOnRequest`\./,
+        /^nestjs-endpoints: query\(\) in .*endpoint-fn\.spec.*: `user` is in both `inject` and `injectOnRequest`\./,
       );
-      // Under a deprecated name too.
-      expect(() =>
-        builders.mutation({
-          path: 'both-maps-deprecated',
-          inject: { user: Service },
-          // @ts-expect-error the handler has one parameter of that name
-          injectMethod: { user: decorated(vi.fn()) },
-          handler: () => null,
-        }),
-      ).toThrow('`user` is in both `inject` and `injectOnRequest`');
     },
   );
 
   test('are checked against the router that sets the endpoint up', () => {
-    const router = createRouterEndpoint(routerFile, { inject: { service: Service } });
-    const cls = router.query({ path: 'owned', handler: () => null });
-    const setupFn = setupOf(cls)!;
-    const settings = {
-      rootDirectories: [],
+    const cls = accounts.query({ route: 'owned', handler: () => null });
+    const setup = setupOf(cls)!;
+    const place = {
+      folder: process.cwd(),
       basePath: '',
       namespaceChain: [],
+      ...routerOf(accounts),
     };
     expect(() =>
-      setupFn({
-        ...settings,
-        routerFile: '/app/billing/router.module.ts',
+      setup({
+        ...place,
+        routerFile: '/app/billing/router.ts',
       }),
     ).toThrow(
-      /endpoint-fn\.spec[\s\S]*accounts[/\\]router\.module[\s\S]*billing[/\\]router\.module[\s\S]*Build it with the `endpoint` of the router module that owns it/,
+      /endpoint-fn\.spec\.ts is in the folder of [\s\S]*billing[/\\]router\.ts but is built with [\s\S]*unit[/\\]accounts[/\\]router\.ts\. Build it with the router of its folder/,
     );
-    expect(() => setupFn({ ...settings, routerFile })).not.toThrow();
+    expect(() => setup(place)).not.toThrow();
   });
 });
 
-describe("an endpoint's params", () => {
-  /** Sets the endpoint up as the router of `routerFile` does, under `basePath`. */
-  const setUp = (cls: object, basePath = '') =>
+describe("an endpoint's path", () => {
+  /** Sets the endpoint up as `builder` does, under `basePath`. */
+  const setUp = (cls: object, basePath = '', builder = root) =>
     setupOf(cls)!({
-      rootDirectories: [],
+      folder: process.cwd(),
       namespaceChain: [],
       basePath,
-      routerFile,
+      ...routerOf(builder),
     });
 
   test('fail where the URL a router gives the endpoint lacks one of their keys', () => {
-    const cls = endpoint.query({
-      path: 'view',
-      params: z.object({ clinicId: z.string(), visitId: z.string().optional() }),
+    const cls = root.query({
+      route: 'view',
+      path: z.object({ clinicId: z.string(), visitId: z.string().optional() }),
       handler: () => null,
     });
     expect(() => setUp(cls, 'clinics/:clinicId')).toThrow(
-      /endpoint-fn\.spec\.ts: its `params` include `visitId`, but its URL, \/clinics\/:clinicId\/view, has no `:visitId`\. Remove it from `params`, or add it to the URL: a `\$visitId` folder or file name, or `:visitId` in `path`\./,
+      /endpoint-fn\.spec\.ts: its `path` includes `visitId`, but its URL, \/clinics\/:clinicId\/view, has no `:visitId`\. Remove it from `path`, or add it to the URL: a `\$visitId` folder or file name, or `:visitId` in `route`\./,
     );
   });
 
   test('fail so too when they are behind a transform', () => {
-    const cls = endpoint.query({
-      path: 'view',
-      params: z.object({ clinicId: z.string() }).transform((p) => p),
+    const cls = root.query({
+      route: 'view',
+      path: z.object({ clinicId: z.string() }).transform((p) => p),
       handler: () => null,
     });
-    expect(() => setUp(cls, 'clinics')).toThrow('its `params` include `clinicId`');
+    expect(() => setUp(cls, 'clinics')).toThrow('its `path` includes `clinicId`');
   });
 
   test('are taken when each key is in the URL, a base path one too', () => {
-    const cls = endpoint.query({
-      path: 'visits/:visitId',
-      params: z.object({ clinicId: z.string(), visitId: z.coerce.number() }),
+    const cls = root.query({
+      route: 'visits/:visitId',
+      path: z.object({ clinicId: z.string(), visitId: z.coerce.number() }),
       handler: () => null,
     });
     expect(() => setUp(cls, 'clinics/:clinicId')).not.toThrow();
@@ -172,9 +180,9 @@ describe("an endpoint's params", () => {
     ['the second parameter of a segment', 'moves/:fromId-:from', 'from'],
     ['a parameter with a quoted name', 'files/:"file-name"', 'file-name'],
   ])('are found in the URL as %s', (_, path, key) => {
-    const cls = endpoint.query({
-      path,
-      params: z.object({ [key]: z.string().optional() }),
+    const cls = root.query({
+      route: path,
+      path: z.object({ [key]: z.string().optional() }),
       handler: () => null,
     });
     expect(() => setUp(cls)).not.toThrow();
@@ -185,12 +193,12 @@ describe("an endpoint's params", () => {
     ['a name that goes on with `$`', 'files/:name$x'],
     ['text that only looks like a parameter', String.raw`files/\:name`],
   ])('are not found in %s', (_, path) => {
-    const cls = endpoint.query({
-      path,
-      params: z.object({ name: z.string().optional() }),
+    const cls = root.query({
+      route: path,
+      path: z.object({ name: z.string().optional() }),
       handler: () => null,
     });
-    expect(() => setUp(cls)).toThrow('its `params` include `name`');
+    expect(() => setUp(cls)).toThrow('its `path` includes `name`');
   });
 
   test.each([
@@ -199,53 +207,44 @@ describe("an endpoint's params", () => {
     ['files{/:folder}/list', 'folder', '/r/files/{folder}/list', 'RFilesList'],
     ['files/:"file-name"/view', 'file-name', '/r/files/{file-name}/view', 'RFilesView'],
   ])('are described for the clients as the URL %s has them', (path, key, openApiPath, name) => {
-    const cls = endpoint.query({
-      path,
-      params: z.object({ [key]: z.string().optional() }),
+    const cls = root.query({
+      route: path,
+      path: z.object({ [key]: z.string().optional() }),
       handler: () => null,
     });
     setUp(cls, 'r');
     const descriptor = descriptorOf(cls)!;
     expect(descriptor).toMatchObject({
-      path: openApiPath,
+      url: openApiPath,
       operationId: name,
-      tags: ['r/files'],
       pathParams: [{ name: key }],
     });
   });
 
   test('are listed in the order the URL has them, whichever declares them', () => {
-    const router = createRouterEndpoint(routerFile, {
-      params: z.object({ clinicId: z.string() }),
-    }) as EndpointBuilders<undefined, undefined, z.ZodObject<{ clinicId: z.ZodString }>>;
-    const cls = router.query({
-      path: ':region/clinics/:clinicId/visits/:visitId',
-      params: z.object({ visitId: z.string(), region: z.string() }),
+    const cls = clinic.query({
+      route: ':region/clinics/:clinicId/visits/:visitId',
+      path: z.object({ visitId: z.string(), region: z.string() }),
       handler: () => null,
     });
-    setUp(cls);
+    setUp(cls, '', clinic);
     const descriptor = descriptorOf(cls)!;
     expect(descriptor.pathParams.map((p) => p.name)).toEqual(['region', 'clinicId', 'visitId']);
-    expect(descriptor.params?.parameters.map((p) => p.name)).toEqual([
-      'region',
-      'clinicId',
-      'visitId',
-    ]);
   });
 
   test('are not checked until a router sets the endpoint up', () => {
-    // Evaluated outside any router, it is set up at once, with no base path yet.
+    // Built outside any router's load, it is set up at once, with no base path yet.
     expect(() =>
-      endpoint.query({
-        path: 'view',
-        params: z.object({ clinicId: z.string() }),
+      root.query({
+        route: 'view',
+        path: z.object({ clinicId: z.string() }),
         handler: () => null,
       }),
     ).not.toThrow();
   });
 
   test('give the endpoint the guard that refuses a name beside one once, however often it is set up', () => {
-    const cls = endpoint.query({ path: 'view', handler: () => null });
+    const cls = root.query({ route: 'view', handler: () => null });
     // Where it is defined, its URL has no parameter.
     expect(Reflect.getMetadata(GUARDS_METADATA, cls)).toBeUndefined();
     setUp(cls, 'lanes/:id');
@@ -255,47 +254,34 @@ describe("an endpoint's params", () => {
   });
 });
 
-describe("a router's params", () => {
+describe("a router's path", () => {
   const clinicId = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e';
-  const routerParams = z.object({ clinicId: z.uuid() });
-  // Typed as the router's own `endpoint` is.
-  const router = createRouterEndpoint(routerFile, { params: routerParams }) as EndpointBuilders<
-    undefined,
-    undefined,
-    typeof routerParams
-  >;
 
-  test('are the params of an endpoint that declares none', async () => {
-    const cls = router.query({
-      path: ':clinicId/view',
-      handler: ({ params, schemas }) => {
-        expectTypeOf(params).toEqualTypeOf<{ clinicId: string }>();
-        expect(schemas.params).toBe(routerParams);
-        return params;
+  test('are the path of an endpoint that declares none', async () => {
+    const cls = clinic.query({
+      route: ':clinicId/view',
+      handler: ({ path, schemas }) => {
+        expectTypeOf(path).toEqualTypeOf<{ clinicId: string }>();
+        expect(schemas.path).toBe(clinicParams);
+        return path;
       },
     });
-    await expect(new cls().invoke({ params: { clinicId } })).resolves.toEqual({ clinicId });
-    await expect(new cls().invoke({ params: { clinicId: 'no' } })).rejects.toThrow(
+    await expect(new cls().invoke({ path: { clinicId } })).resolves.toEqual({ clinicId });
+    await expect(new cls().invoke({ path: { clinicId: 'no' } })).rejects.toThrow(
       ZodValidationException,
     );
     await expect(new cls().invoke()).rejects.toThrow(ZodValidationException);
   });
 
-  test('with no key, leave invoke() its params to omit', async () => {
-    const empty = z.object({});
-    const none = createRouterEndpoint(routerFile, { params: empty }) as EndpointBuilders<
-      undefined,
-      undefined,
-      typeof empty
-    >;
-    const cls = none.query({ path: 'none', handler: ({ params }) => params });
+  test('with no key, leave invoke() its path to omit', async () => {
+    const cls = keyless.query({ route: 'none', handler: ({ path }) => path });
     await expect(new cls().invoke()).resolves.toEqual({});
-    await expect(new cls().invoke({ params: {} })).resolves.toEqual({});
+    await expect(new cls().invoke({ path: {} })).resolves.toEqual({});
     // An endpoint's own with no key, and its search params, too.
-    const own = endpoint.query({
-      path: 'own-none',
+    const own = root.query({
+      route: 'own-none',
       method: 'get',
-      params: z.object({}),
+      path: z.object({}),
       query: z.object({ q: z.string().optional() }),
       handler: ({ query }) => query,
     });
@@ -304,60 +290,108 @@ describe("a router's params", () => {
   });
 
   test("are under the endpoint's own, key by key", async () => {
-    const cls = router.mutation({
-      path: ':clinicId/visits/:visitId',
-      params: z.strictObject({ visitId: z.coerce.number() }),
-      handler: ({ params }) => {
-        expectTypeOf(params).toEqualTypeOf<{ clinicId: string; visitId: number }>();
-        return params;
+    const cls = clinic.mutation({
+      route: ':clinicId/visits/:visitId',
+      path: z.strictObject({ visitId: z.coerce.number() }),
+      handler: ({ path }) => {
+        expectTypeOf(path).toEqualTypeOf<{ clinicId: string; visitId: number }>();
+        return path;
       },
     });
-    await expect(new cls().invoke({ params: { clinicId, visitId: '7' } })).resolves.toEqual({
+    await expect(new cls().invoke({ path: { clinicId, visitId: '7' } })).resolves.toEqual({
       clinicId,
       visitId: 7,
     });
   });
 
   test("give way to the endpoint's schema for a key both declare", async () => {
-    const cls = router.query({
-      path: ':clinicId/legacy',
-      params: z.object({ clinicId: z.coerce.number() }),
-      handler: ({ params }) => {
-        expectTypeOf(params).toEqualTypeOf<{ clinicId: number }>();
-        return params;
+    const cls = clinic.query({
+      route: ':clinicId/legacy',
+      path: z.object({ clinicId: z.coerce.number() }),
+      handler: ({ path }) => {
+        expectTypeOf(path).toEqualTypeOf<{ clinicId: number }>();
+        return path;
       },
     });
-    await expect(new cls().invoke({ params: { clinicId: '12' } })).resolves.toEqual({
+    await expect(new cls().invoke({ path: { clinicId: '12' } })).resolves.toEqual({
       clinicId: 12,
     });
   });
 
-  test('do not merge with params that are not a plain object', () => {
+  test('do not merge with a path that is not a plain object', () => {
+    const plain = z.object({ visitId: z.string() });
+    const transformed = plain.transform((x) => x);
+    type PathOf<P extends ObjectSchemaUnion> = Parameters<
+      typeof clinic.query<undefined, undefined, 'post', undefined, P>
+    >[0]['path'];
+    expectTypeOf<typeof plain>().toExtend<PathOf<typeof plain>>();
+    expectTypeOf<typeof transformed>().not.toExtend<PathOf<typeof transformed>>();
     expect(() =>
-      router.query({
-        path: ':clinicId/transformed',
-        // @ts-expect-error a transformed object cannot be merged with the router's params
-        params: z.object({ visitId: z.string() }).transform((x) => x),
+      clinic.query({
+        route: ':clinicId/transformed',
+        path: transformed as never,
         handler: () => null,
       }),
     ).toThrow(
-      /endpoint\.query\(\) in [\s\S]*endpoint-fn\.spec[\s\S]*`params` must be a plain z\.object\(\)[\s\S]*accounts[/\\]router\.module/,
+      /^nestjs-endpoints: query\(\) in [\s\S]*endpoint-fn\.spec[\s\S]*`path` must be a plain z\.object\(\)[\s\S]*unit[/\\]\$clinicId[/\\]router\.ts/,
     );
   });
 
   describe('must be in the URL of each endpoint', () => {
-    const settings = { rootDirectories: [], namespaceChain: [], basePath: 'clinics' };
-    const setupFnOf = (path: string) => setupOf(router.query({ path, handler: () => null }))!;
+    const place = {
+      folder: process.cwd(),
+      namespaceChain: [],
+      basePath: 'clinics',
+      ...routerOf(clinic),
+    };
+    const setupFnOf = (path: string) =>
+      setupOf(clinic.query({ route: path, handler: () => null }))!;
 
     test('when a router sets it up', () => {
-      expect(() => setupFnOf('list')({ ...settings, routerFile })).toThrow(
-        /endpoint-fn\.spec[\s\S]*`clinicId`[\s\S]*\/clinics\/list[\s\S]*accounts[/\\]router\.module/,
+      expect(() => setupFnOf('list')(place)).toThrow(
+        /endpoint-fn\.spec[\s\S]*`clinicId`[\s\S]*\/clinics\/list[\s\S]*unit[/\\]\$clinicId[/\\]router\.ts/,
       );
-      expect(() => setupFnOf(':clinicId/view')({ ...settings, routerFile })).not.toThrow();
+      expect(() => setupFnOf(':clinicId/view')(place)).not.toThrow();
     });
 
     test('but not when it is loaded on its own', () => {
-      expect(() => setupFnOf('list')(settings)).not.toThrow();
+      expect(() => setupFnOf('list')(undefined)).not.toThrow();
+    });
+  });
+});
+
+describe("the parts of an endpoint's request", () => {
+  const cls = root.mutation({
+    route: 'parts/:id',
+    path: z.object({ id: z.coerce.number() }),
+    query: z.object({ q: z.string() }),
+    headers: z.object({ 'x-tenant': z.string() }),
+    input: z.object({ name: z.string() }),
+    handler: ({ schemas }) => Object.keys(schemas),
+  });
+  const invoke = (request: object) =>
+    new (cls as unknown as new () => { invoke: (opts: object) => Promise<unknown> })().invoke(
+      request,
+    );
+
+  test('are path, query, headers and input, in that order', async () => {
+    await expect(
+      invoke({
+        path: { id: '1' },
+        query: { q: 'a' },
+        headers: { 'x-tenant': 't' },
+        input: { name: 'n' },
+      }),
+    ).resolves.toEqual(['path', 'query', 'headers', 'input']);
+  });
+
+  test('are validated in that order, the first that fails answering', async () => {
+    const failing = await invoke({ path: { id: 'x' }, query: {}, headers: {}, input: {} }).catch(
+      (error: unknown) => error,
+    );
+    expect(failing).toBeInstanceOf(ZodValidationException);
+    expect((failing as ZodValidationException).getResponse()).toMatchObject({
+      errors: [expect.objectContaining({ path: ['id'] })],
     });
   });
 });
@@ -371,9 +405,9 @@ describe('how an endpoint reads its search parameters', () => {
   const call = (cls: unknown, query: Record<string, unknown>) =>
     new (cls as new () => { invoke: (opts: object) => Promise<unknown> })().invoke({ query });
 
-  test('is decided once, and without array parameters reads nothing per request', async () => {
-    const cls = endpoint.query({
-      path: 'no-arrays',
+  test('is decided once, where the endpoint is defined, and read by each request', async () => {
+    const cls = root.query({
+      route: 'no-arrays',
       method: 'get',
       query: z.object({ q: z.string(), add: z.object({ a: z.coerce.number() }).optional() }),
       handler: ({ query }) => query,
@@ -381,13 +415,14 @@ describe('how an endpoint reads its search parameters', () => {
     await expect(call(cls, { q: 'a' })).resolves.toEqual({ q: 'a' });
     await expect(call(cls, { q: 'b' })).resolves.toEqual({ q: 'b' });
     expect(decide).toHaveBeenCalledTimes(1);
-    // No reader: the search parameters are validated as they come.
-    expect(decide.mock.results[0].value).toBeNull();
+    // Search parameters it doesn't name are the schema's to refuse.
+    expect(decide.mock.calls[0][1]).toEqual({ others: 'kept' });
+    expect(decide.mock.results[0].value).toHaveBeenCalledTimes(2);
   });
 
-  test('is decided once, and with array parameters reads each request with that decision', async () => {
-    const cls = endpoint.query({
-      path: 'arrays',
+  test('reads a lone value of an array parameter as a one-item array', async () => {
+    const cls = root.query({
+      route: 'arrays',
       method: 'get',
       query: z.object({ tags: z.array(z.string()), q: z.string().optional() }),
       handler: ({ query }) => query,
@@ -399,45 +434,190 @@ describe('how an endpoint reads its search parameters', () => {
     });
     // A missing array is the schema's to refuse, as it comes.
     await expect(call(cls, {})).rejects.toBeInstanceOf(ZodValidationException);
-    expect(decide).toHaveBeenCalledTimes(1);
-    const read = decide.mock.results[0].value as ReturnType<typeof vi.fn>;
-    expect(read).toHaveBeenCalledTimes(3);
   });
 
-  test('is decided again by each setup, and by no request', async () => {
-    const cls = endpoint.query({
-      path: 'set-up',
+  test('is decided by no setup', async () => {
+    const cls = root.query({
+      route: 'set-up',
       method: 'get',
       query: z.object({ tags: z.array(z.string()) }),
       handler: ({ query }) => query,
     });
-    // An endpoint outside a router module is set up where it is defined.
+    // An endpoint built outside a router's load is set up where it is defined.
     expect(decide).toHaveBeenCalledTimes(1);
-    setupOf(cls)!({ rootDirectories: [], basePath: '', namespaceChain: [] });
-    expect(decide).toHaveBeenCalledTimes(2);
+    setupOf(cls)!(undefined);
+    expect(decide).toHaveBeenCalledTimes(1);
     await expect(call(cls, { tags: 'a' })).resolves.toEqual({ tags: ['a'] });
     await expect(call(cls, { tags: 'b' })).resolves.toEqual({ tags: ['b'] });
-    expect(decide).toHaveBeenCalledTimes(2);
-    // The requests read with the latest setup's reader.
-    expect(decide.mock.results[0].value).not.toHaveBeenCalled();
-    expect(decide.mock.results[1].value).toHaveBeenCalledTimes(2);
+    expect(decide.mock.results[0].value).toHaveBeenCalledTimes(2);
   });
 });
 
-describe("an endpoint's `this`", () => {
-  @Injectable()
-  class Users {
-    find(id: number) {
-      return { id, name: `user ${id}` };
-    }
-  }
-  @Injectable()
-  class Clock {
-    now() {
-      return 7;
-    }
-  }
+describe("an endpoint's headers", () => {
+  /** Calls the endpoint as Nest would, with these request parts. */
+  const call = (cls: unknown, request: object) =>
+    new (cls as new () => { invoke: (opts: object) => Promise<unknown> })().invoke(request);
 
+  test('are the ones it names, validated, with their values coerced as its schema says', async () => {
+    const cls = root.query({
+      route: 'tenant',
+      headers: z.strictObject({ 'x-tenant': z.string(), 'x-count': z.coerce.number() }),
+      handler: ({ headers, schemas }) => ({ headers, has: Object.keys(schemas) }),
+    });
+    // A header it doesn't name is ignored, however strict the object.
+    await expect(
+      call(cls, { headers: { 'x-tenant': 'acme', 'x-count': '2', 'user-agent': 'curl' } }),
+    ).resolves.toEqual({ headers: { 'x-tenant': 'acme', 'x-count': 2 }, has: ['headers'] });
+  });
+
+  test('fail validation as a query does', async () => {
+    const byHeaders = root.query({
+      route: 'by-headers',
+      headers: z.object({ 'x-tenant': z.string() }),
+      handler: () => null,
+    });
+    const byQuery = root.query({
+      route: 'by-query',
+      query: z.object({ 'x-tenant': z.string() }),
+      handler: () => null,
+    });
+    const failure = async (promise: Promise<unknown>) => {
+      const error = await promise.then(
+        () => undefined,
+        (rejected: unknown) => rejected,
+      );
+      expect(error).toBeInstanceOf(ZodValidationException);
+      return (error as ZodValidationException).getResponse();
+    };
+    const fromHeaders = await failure(call(byHeaders, { headers: {} }));
+    expect(fromHeaders).toEqual(await failure(call(byQuery, { query: {} })));
+    expect(fromHeaders).toMatchObject({ errors: [{ path: ['x-tenant'] }] });
+  });
+
+  test('are named in lowercase, or the endpoint fails as it is defined, naming the key', () => {
+    expect(() =>
+      root.query({
+        route: 'upper',
+        headers: z.object({ 'X-Tenant': z.string() }),
+        handler: () => null,
+      }),
+    ).toThrow(
+      /^nestjs-endpoints: query\(\) in .*endpoint-fn\.spec.*: the header `X-Tenant` of `headers` is not in lowercase\. Name it `x-tenant`, as a request has it\.$/,
+    );
+  });
+
+  test('are header names, or the endpoint fails as it is defined, naming the key', () => {
+    for (const name of ['x tenant', '', 'x-tenant:', 'x/tenant', 'é']) {
+      expect(() =>
+        root.query({
+          route: 'invalid',
+          headers: z.object({ [name]: z.string() }),
+          handler: () => null,
+        }),
+      ).toThrow(
+        `the header \`${name}\` of \`headers\` is not a header name, which is lowercase letters, ` +
+          "digits and the characters !#$%&'*+-.^_`|~.",
+      );
+    }
+    // Every one of those characters is a header name's.
+    expect(() =>
+      root.query({
+        route: 'every',
+        headers: z.object({ "x!#$%&'*+-.^_`|~09az": z.string() }),
+        handler: () => null,
+      }),
+    ).not.toThrow();
+  });
+
+  test.each([
+    ['authorization', 'Check it in a guard of the endpoint instead.'],
+    ['accept', 'A request sets it from the responses it accepts.'],
+    ['content-type', 'A request sets it from its body.'],
+  ])('is not `%s`, which OpenAPI leaves out of an operation', (name, instead) => {
+    expect(() =>
+      root.query({
+        route: 'reserved',
+        headers: z.object({ [name]: z.string() }),
+        handler: () => null,
+      }),
+    ).toThrow(
+      new RegExp(
+        `^nestjs-endpoints: query\\(\\) in .*endpoint-fn\\.spec.*: the header \`${name}\` of \`headers\` is one ` +
+          `OpenAPI ignores as a parameter of an operation, so a client generated from the ` +
+          `document would not send it\\. ${instead.replace(/\./g, '\\.')}$`,
+      ),
+    );
+  });
+
+  test.each([
+    ['an array', z.array(z.string())],
+    ['a tuple', z.tuple([z.string(), z.string()])],
+    ['an object', z.object({ id: z.string() })],
+    ['a record', z.record(z.string(), z.string())],
+    ['a nullable array', z.array(z.string()).nullable()],
+    ['a union with an array', z.union([z.string(), z.array(z.string())])],
+  ])('each have a single value, or the endpoint fails as it is defined: not %s', (_, schema) => {
+    expect(() =>
+      root.query({
+        route: 'many',
+        headers: z.object({ 'x-ids': schema }),
+        handler: () => null,
+      }),
+    ).toThrow(
+      /: the header `x-ids` of `headers` is not a single value\. A header has one value, such as a string, a number or a boolean, and its schema here is an array or an object\.$/,
+    );
+  });
+});
+
+describe("an endpoint's success status", () => {
+  test('is 200, or the one an HttpCode of its decorators sets', () => {
+    const plain = root.mutation({ route: 'plain-status', handler: () => null });
+    const created = root.mutation({
+      route: 'created-status',
+      decorators: [HttpCode(201)],
+      handler: () => null,
+    });
+    expect(descriptorOf(plain)?.status).toBe(200);
+    expect(descriptorOf(created)?.status).toBe(201);
+  });
+
+  test.each([204, 205])(
+    'of an endpoint with `output` has a body, or it fails as it is set up: not %s',
+    (status) => {
+      expect(() =>
+        root.mutation({
+          route: 'empty-status',
+          output: z.object({ id: z.number() }),
+          decorators: [HttpCode(status)],
+          handler: () => ({ id: 1 }),
+        }),
+      ).toThrow(
+        `endpoint "EmptyStatus" (POST /empty-status) answers ${status}, which an \`HttpCode\` of ` +
+          'its `decorators` sets, and a response of that status has no body, which its `output` ' +
+          'describes. Drop `output`, or set another success status.',
+      );
+    },
+  );
+
+  test.each([302, 404, 100])(
+    'is a success status, or the endpoint fails as it is set up, naming the status: not %s',
+    (status) => {
+      expect(() =>
+        root.mutation({
+          route: 'other-status',
+          decorators: [HttpCode(status)],
+          handler: () => null,
+        }),
+      ).toThrow(
+        `endpoint "OtherStatus" (POST /other-status) answers ${status}, which an \`HttpCode\` ` +
+          'of its `decorators` sets: an endpoint answers a success status, 2xx. Throw a NestJS ' +
+          'HTTP exception for another.',
+      );
+    },
+  );
+});
+
+describe("an endpoint's `this`", () => {
   /** Starts an app that has `endpoints`, short of listening. */
   async function start(...endpoints: Type[]) {
     @Module({ controllers: endpoints, providers: [Users, Clock] })
@@ -446,15 +626,15 @@ describe("an endpoint's `this`", () => {
   }
 
   test('is given to a handler written as a method, with what the endpoint injects', async () => {
-    const Find = endpoint.query({
-      path: 'this/inject',
+    const Find = root.query({
+      route: 'this/inject',
       inject: { users: Users },
       input: z.object({ id: z.number() }),
       handler({ input, users }) {
         expectTypeOf(this.users).toEqualTypeOf<Users>();
         expect(this.users).toBe(users);
-        // @ts-expect-error the endpoint does not inject it
-        void this.clock;
+        // The endpoint does not inject it.
+        expectTypeOf(this).not.toHaveProperty('clock');
         return this.users.find(input.id);
       },
     });
@@ -467,11 +647,8 @@ describe("an endpoint's `this`", () => {
   });
 
   test("has what the endpoint's router injects, under the endpoint's own", async () => {
-    const router = createRouterEndpoint(routerFile, {
-      inject: { users: Users, clock: Clock },
-    }) as EndpointBuilders<{ users: typeof Users; clock: typeof Clock }>;
-    const Now = router.query({
-      path: 'this/router',
+    const Now = staff.query({
+      route: 'this/router',
       inject: { users: Clock },
       handler() {
         expectTypeOf(this.users).toEqualTypeOf<Clock>();
@@ -485,15 +662,14 @@ describe("an endpoint's `this`", () => {
   });
 
   test('does not have what a request gives the handler', async () => {
-    const Url = endpoint.query({
-      path: 'this/request',
+    const Url = root.query({
+      route: 'this/request',
       injectOnRequest: { req: decorated<{ url: string }>(Req()) },
       input: z.object({ id: z.number() }),
       handler({ input }) {
-        // @ts-expect-error given to the handler, per request
-        void this.req;
-        // @ts-expect-error given to the handler, per request
-        void this.input;
+        // Given to the handler, per request.
+        expectTypeOf(this).not.toHaveProperty('req');
+        expectTypeOf(this).not.toHaveProperty('input');
         return [input.id, 'req' in this, 'input' in this];
       },
     });
@@ -502,8 +678,8 @@ describe("an endpoint's `this`", () => {
 
   test('has the properties the endpoint declares, made for each instance', async () => {
     let made = 0;
-    const Count = endpoint.mutation({
-      path: 'this/properties',
+    const Count = root.mutation({
+      route: 'this/properties',
       properties: () => {
         made++;
         return { seen: new Set<string>(), hits: 0 };
@@ -511,8 +687,7 @@ describe("an endpoint's `this`", () => {
       input: z.object({ name: z.string() }),
       handler({ input }) {
         expectTypeOf(this.hits).toEqualTypeOf<number>();
-        // @ts-expect-error not a property
-        void this.misses;
+        expectTypeOf(this).not.toHaveProperty('misses');
         this.seen.add(input.name);
         return ++this.hits;
       },
@@ -530,14 +705,12 @@ describe("an endpoint's `this`", () => {
   });
 
   test('has no `this` in another option written as a method', () => {
-    const Made = endpoint.query({
-      path: 'this/not-here',
+    const Made = root.query({
+      route: 'this/not-here',
       properties() {
-        // Called on nothing, which a read would show.
+        // Called on nothing: the function makes the properties, so it has no instance.
         expect(this).toBeUndefined();
-        // @ts-expect-error the function makes the properties: it has no instance
-        const check = () => this.n;
-        void check;
+        expectTypeOf(this).toEqualTypeOf<void>();
         return { n: 1 };
       },
       handler() {
@@ -548,8 +721,8 @@ describe("an endpoint's `this`", () => {
   });
 
   test('has properties that hold anything, as a field of a class does', async () => {
-    const Held = endpoint.query({
-      path: 'this/properties-held',
+    const Held = root.query({
+      route: 'this/properties-held',
       properties: () => ({
         users: new Users(),
         run: () => 1,
@@ -573,8 +746,8 @@ describe("an endpoint's `this`", () => {
   });
 
   test('keeps a getter or a setter of `properties` as one, with the instance as its `this`', async () => {
-    const User = endpoint.query({
-      path: 'this/getter',
+    const User = root.query({
+      route: 'this/getter',
       inject: { users: Users },
       methods: {
         nameOf(id: number) {
@@ -618,8 +791,8 @@ describe("an endpoint's `this`", () => {
   });
 
   test('a property named `__proto__` is a property, and the instance stays one of its class', () => {
-    const Named = endpoint.query({
-      path: 'this/proto',
+    const Named = root.query({
+      route: 'this/proto',
       properties: () => JSON.parse('{ "__proto__": { "n": 1 } }') as object,
       handler: () => null,
     });
@@ -629,23 +802,19 @@ describe("an endpoint's `this`", () => {
   });
 
   test('has the methods the endpoint declares, which have it too', async () => {
-    const Pair = endpoint.query({
-      path: 'this/methods',
+    const Pair = root.query({
+      route: 'this/methods',
       inject: { users: Users },
       properties: () => ({ found: 0 }),
       input: z.object({ id: z.number() }),
       methods: {
         find(id: number) {
           this.found++;
-          // @ts-expect-error not a member
-          void this.missing;
+          expectTypeOf(this).not.toHaveProperty('missing');
           return this.users.find(id);
         },
         twice(id: number) {
-          if (id < 0) {
-            // @ts-expect-error a number
-            this.find('1');
-          }
+          expectTypeOf<Parameters<typeof this.find>[0]>().toEqualTypeOf<number>();
           return [this.find(id), this.find(id)];
         },
       },
@@ -672,14 +841,16 @@ describe("an endpoint's `this`", () => {
   });
 
   test('is typed with the methods declared above what returns from one', async () => {
-    const Ordered = endpoint.query({
-      path: 'this/order',
+    const Ordered = root.query({
+      route: 'this/order',
       inject: { users: Users },
       // TypeScript reads the options in order, and types the `this` of a function that
       // returns from it with what it has read by then.
       handler() {
-        // @ts-expect-error `methods` comes after
-        return this.find(1) as unknown;
+        // `methods` comes after.
+        expectTypeOf(this).not.toHaveProperty('find');
+        // The method is there all the same, untyped.
+        return (this as unknown as { find(id: number): unknown }).find(1);
       },
       methods: {
         find(id: number) {
@@ -688,8 +859,8 @@ describe("an endpoint's `this`", () => {
       },
     });
     // A return type of its own lifts that: the function's body is then read last.
-    endpoint.query({
-      path: 'this/order-typed',
+    root.query({
+      route: 'this/order-typed',
       inject: { users: Users },
       handler(): { id: number } {
         return this.find(1);
@@ -706,8 +877,8 @@ describe("an endpoint's `this`", () => {
   });
 
   test("is given to each lifecycle hook, which NestJS calls as it does a controller's", async () => {
-    const Hooked = endpoint.query({
-      path: 'this/hooks',
+    const Hooked = root.query({
+      route: 'this/hooks',
       inject: { clock: Clock },
       properties: () => ({ calls: [] as string[] }),
       methods: {
@@ -753,12 +924,9 @@ describe("an endpoint's `this`", () => {
   });
 
   test('is given to a lifecycle hook, typed, with what the endpoint and its router inject', async () => {
-    const router = createRouterEndpoint(routerFile, {
-      inject: { clock: Clock },
-    }) as EndpointBuilders<{ clock: typeof Clock }>;
     const seen: unknown[] = [];
-    const Hooked = router.query({
-      path: 'this/hook-types',
+    const Hooked = clocked.query({
+      route: 'this/hook-types',
       inject: { users: Users },
       properties: () => ({ started: 0 }),
       methods: {
@@ -772,12 +940,8 @@ describe("an endpoint's `this`", () => {
           expectTypeOf(this.clock).toEqualTypeOf<Clock>();
           expectTypeOf(this.started).toEqualTypeOf<number>();
           expectTypeOf<typeof this.nameOf>().toEqualTypeOf<(id: number) => string>();
-          if (this.started > 0) {
-            // @ts-expect-error not a member
-            void this.missing;
-            // @ts-expect-error a number
-            this.nameOf('1');
-          }
+          expectTypeOf(this).not.toHaveProperty('missing');
+          expectTypeOf<Parameters<typeof this.nameOf>[0]>().toEqualTypeOf<number>();
           this.started = this.clock.now();
           seen.push(this.nameOf(this.started), this.clock instanceof Clock);
         },
@@ -794,7 +958,7 @@ describe("an endpoint's `this`", () => {
 
   describe('has one member of each name', () => {
     const declare = (options: object) => () =>
-      endpoint.query({ path: 'this/names', handler: () => null, ...options } as any);
+      root.query({ route: 'this/names', handler: () => null, ...options } as any);
 
     test.each([
       ['the handler', { methods: { handler() {} } }, '`methods` declares `handler`'],
@@ -828,73 +992,117 @@ describe("an endpoint's `this`", () => {
     });
 
     test.each([
-      ['a lifecycle hook', 'onModuleDestroy', 'a lifecycle hook'],
-      ['the handler', 'handler', 'a name the endpoint has'],
-      ['invoke()', 'invoke', 'a name the endpoint has'],
-    ])('what is injected is not named as %s', (_, name, message) => {
-      const expected = `\`inject\` declares \`${name}\`, ${message}: \`this\` has one member of each name.`;
-      expect(declare({ inject: { [name]: Users } })).toThrow(expected);
-      // By its router too.
-      const router = createRouterEndpoint(routerFile, { inject: { [name]: Users } });
-      expect(() => router.query({ path: 'this/router-names', handler: () => null })).toThrow(
-        expected,
+      ['a lifecycle hook', 'onModuleDestroy', 'a lifecycle hook', 'a lifecycle hook'],
+      ['the handler', 'handler', 'a name the endpoint has', 'a name each endpoint has'],
+      ['invoke()', 'invoke', 'a name the endpoint has', 'a name each endpoint has'],
+    ])('what is injected is not named as %s', (_, name, message, byRouter) => {
+      const each = '`this` has one member of each name.';
+      expect(declare({ inject: { [name]: Users } })).toThrow(
+        `\`inject\` declares \`${name}\`, ${message}: ${each}`,
+      );
+      // Nor by its router, which refuses it in its context.
+      expect(() => router({ context: { inject: { [name]: Users } } } as any)).toThrow(
+        `\`context.inject\` declares \`${name}\`, ${byRouter}: ${each}`,
       );
     });
 
     test('which the types tell of what is injected', () => {
       class Clock {}
+      type Hook = { onModuleInit: typeof Clock };
+      type Own = { invoke: typeof Clock };
+      type Handler = { handler: typeof Clock };
+      type Named = { clock: typeof Clock };
+      // A lifecycle hook, and the endpoint's own, are not names to inject under.
+      expectTypeOf<Hook>().not.toExtend<Parameters<typeof root.query<Hook>>[0]['inject']>();
+      expectTypeOf<Own>().not.toExtend<Parameters<typeof root.query<Own>>[0]['inject']>();
+      expectTypeOf<Handler>().not.toExtend<
+        Parameters<typeof clocked.query<Handler>>[0]['inject']
+      >();
+      expectTypeOf<Named>().toExtend<Parameters<typeof root.query<Named>>[0]['inject']>();
       const define = () =>
-        endpoint.query({
-          path: 'this/typed-inject',
-          inject: {
-            // @ts-expect-error a lifecycle hook
-            onModuleInit: Clock,
-            // @ts-expect-error the endpoint's own
-            invoke: Clock,
-            clock: Clock,
-          },
+        root.query({
+          route: 'this/typed-inject',
+          inject: { onModuleInit: Clock, invoke: Clock, clock: Clock } as never,
           handler: () => null,
         });
       expect(define).toThrow('`inject` declares `onModuleInit`');
-      const router = createRouterEndpoint(routerFile, {}) as EndpointBuilders<{
-        clock: typeof Clock;
-      }>;
       expect(() =>
-        router.query({
-          path: 'this/typed-inject-router',
-          // @ts-expect-error the endpoint's own
-          inject: { handler: Clock },
+        clocked.query({
+          route: 'this/typed-inject-router',
+          inject: { handler: Clock } as never,
           handler: () => null,
         }),
       ).toThrow('`inject` declares `handler`');
     });
 
     test('which the types tell too', () => {
+      /** The options of an endpoint that injects `users`, with these properties and methods. */
+      type With<Properties extends object, Methods extends MethodsMap> = Parameters<
+        typeof root.query<
+          { users: typeof Users },
+          undefined,
+          'post',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          Properties,
+          Methods
+        >
+      >[0];
+      type Found = { found: number };
+      type Finds = { find(): number };
+      // `find` is a method.
+      expectTypeOf<() => Found & { find: number }>().not.toExtend<
+        With<Found & { find: number }, Finds>['properties']
+      >();
+      // `users` is injected, and `onModuleInit` a lifecycle hook.
+      type Injected = { users(): void };
+      type Hook = { onModuleInit(): void };
+      expectTypeOf<Injected>().not.toExtend<With<Found, Injected>['methods']>();
+      expectTypeOf<Hook>().not.toExtend<With<Found, Hook>['methods']>();
+      // Names of their own are taken.
+      expectTypeOf<() => Found>().toExtend<With<Found, Finds>['properties']>();
+      expectTypeOf<Finds>().toExtend<With<Found, Finds>['methods']>();
       expect(() =>
-        endpoint.query({
-          path: 'this/typed-names',
+        root.query({
+          route: 'this/typed-names',
           inject: { users: Users },
-          // @ts-expect-error `find` is a method
-          properties: () => ({ find: 1, found: 0 }),
+          properties: (() => ({ find: 1, found: 0 })) as never,
           methods: {
-            // @ts-expect-error injected
             users() {},
-            // @ts-expect-error a lifecycle hook
             onModuleInit() {},
             find() {
               return 1;
             },
-          },
+          } as never,
           handler: () => null,
         }),
       ).toThrow('`methods` declares `users`');
     });
 
     test('which the types tell of each property', () => {
-      const Named = endpoint.query({
-        path: 'this/typed-own-names',
-        // @ts-expect-error `invoke` is the endpoint's own
-        properties: () => ({ invoke: 1 }),
+      // `invoke` is the endpoint's own.
+      type Invoke = { invoke: number };
+      type PropertiesOf<P extends object> = Parameters<
+        typeof root.query<
+          undefined,
+          undefined,
+          'post',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          P
+        >
+      >[0]['properties'];
+      expectTypeOf<() => Invoke>().not.toExtend<PropertiesOf<Invoke>>();
+      expectTypeOf<() => { count: number }>().toExtend<PropertiesOf<{ count: number }>>();
+      const Named = root.query({
+        route: 'this/typed-own-names',
+        properties: (() => ({ invoke: 1 })) as never,
         handler: () => null,
       });
       expect(() => new Named()).toThrow('`properties` declares `invoke`');
@@ -927,73 +1135,67 @@ describe("an endpoint's `this`", () => {
   });
 });
 
-test('an option it does not know, and a hook it does not know in `lifecycle`, are type errors', () => {
-  endpoint.query({
-    path: 'keys/unknown-option',
-    // @ts-expect-error not an option
-    unknownOption: 1,
-    handler: () => null,
-  });
-  // A hook is also refused at runtime, as its types cannot catch it in an object made elsewhere.
+// Neither is an option the types have (see endpoint-options.spec-d.ts). A hook is refused at
+// runtime too, as the types cannot catch it in an object made elsewhere.
+test('a hook it does not know in `lifecycle` throws', () => {
   expect(() =>
-    endpoint.mutation({
-      path: 'keys/unknown-hook',
-      lifecycle: {
-        // @ts-expect-error not a lifecycle hook
-        onModuleInt() {},
-      },
+    root.mutation({
+      route: 'keys/unknown-hook',
+      lifecycle: { onModuleInt() {} } as never,
       handler: () => null,
     }),
   ).toThrow('`lifecycle.onModuleInt` is not a lifecycle hook');
 });
 
 describe('what invoke() takes', () => {
-  const none = endpoint.query({ path: 'invoke/none', handler: () => null });
-  const input = endpoint.mutation({
-    path: 'invoke/input',
+  const none = root.query({ route: 'invoke/none', handler: () => null });
+  const input = root.mutation({
+    route: 'invoke/input',
     input: z.object({ id: z.number() }),
     handler: ({ input: { id } }) => id,
   });
-  const params = endpoint.query({
-    path: 'invoke/:id',
-    params: z.object({ id: z.coerce.number() }),
-    handler: ({ params: { id } }) => id,
+  const withPath = root.query({
+    route: 'invoke/:id',
+    path: z.object({ id: z.coerce.number() }),
+    handler: ({ path: { id } }) => id,
   });
-  const optionalQuery = endpoint.query({
-    path: 'invoke/query',
+  const optionalQuery = root.query({
+    route: 'invoke/query',
     method: 'get',
     query: z.object({ q: z.string().optional() }),
     handler: ({ query }) => query.q ?? null,
   });
-  const requiredQuery = endpoint.query({
-    path: 'invoke/required-query',
+  const requiredQuery = root.query({
+    route: 'invoke/required-query',
     method: 'get',
     query: z.object({ q: z.string() }),
     handler: ({ query }) => query.q,
   });
-  const all = endpoint.mutation({
-    path: 'invoke/all/:id',
-    params: z.object({ id: z.coerce.number() }),
+  const all = root.mutation({
+    route: 'invoke/all/:id',
+    path: z.object({ id: z.coerce.number() }),
     query: z.object({ q: z.string().optional() }),
     input: z.object({ name: z.string() }),
-    handler: ({ params: { id }, query, input: { name } }) => [name, id, query.q ?? null],
+    handler: ({ path: { id }, query, input: { name } }) => [name, id, query.q ?? null],
   });
 
   test('nothing, for an endpoint that declares nothing', async () => {
     await expect(new none().invoke()).resolves.toBeNull();
     await expect(new none().invoke({})).resolves.toBeNull();
-    // @ts-expect-error a key the endpoint does not declare
-    void (() => new none().invoke({ input: {} }));
+    // A key the endpoint does not declare takes nothing.
+    type Request = NonNullable<Parameters<InstanceType<typeof none>['invoke']>[0]>;
+    expectTypeOf<Request['input']>().toEqualTypeOf<undefined>();
   });
 
   test('the raw input, under `input`', async () => {
     await expect(new input().invoke({ input: { id: 1 } })).resolves.toBe(1);
-    // @ts-expect-error of the type the schema reads
-    void (() => new input().invoke({ input: { id: '1' } }));
+    // Of the type the schema reads.
+    type Request = NonNullable<Parameters<InstanceType<typeof input>['invoke']>[0]>;
+    expectTypeOf<Request['input']>().toEqualTypeOf<{ id: number } | undefined>();
   });
 
-  test('the path params, under `params`, as the strings a URL has', async () => {
-    await expect(new params().invoke({ params: { id: '7' } })).resolves.toBe(7);
+  test('the path parameters, under `path`, as the strings a URL has', async () => {
+    await expect(new withPath().invoke({ path: { id: '7' } })).resolves.toBe(7);
   });
 
   test('the search params, under `query`', async () => {
@@ -1003,20 +1205,20 @@ describe('what invoke() takes', () => {
   });
 
   test('all three in one object, as the endpoint names them', async () => {
-    await expect(new all().invoke({ params: { id: '3' }, input: { name: 'n' } })).resolves.toEqual([
+    await expect(new all().invoke({ path: { id: '3' }, input: { name: 'n' } })).resolves.toEqual([
       'n',
       3,
       null,
     ]);
     await expect(
-      new all().invoke({ params: { id: '3' }, query: { q: 'x' }, input: { name: 'n' } }),
+      new all().invoke({ path: { id: '3' }, query: { q: 'x' }, input: { name: 'n' } }),
     ).resolves.toEqual(['n', 3, 'x']);
   });
 
   test('any of them left out, which validation refuses when its schema requires it', async () => {
     await expect(new input().invoke()).rejects.toThrow(ZodValidationException);
-    await expect(new params().invoke()).rejects.toThrow(ZodValidationException);
-    await expect(new params().invoke({ params: {} } as never)).rejects.toThrow(
+    await expect(new withPath().invoke()).rejects.toThrow(ZodValidationException);
+    await expect(new withPath().invoke({ path: {} } as never)).rejects.toThrow(
       ZodValidationException,
     );
     await expect(new requiredQuery().invoke({})).rejects.toThrow(ZodValidationException);
@@ -1025,28 +1227,28 @@ describe('what invoke() takes', () => {
     );
   });
 
-  test('params and search params that all have a default, or none of them required, to leave out', async () => {
-    const defaulted = endpoint.query({
-      path: 'invoke/defaulted/:page',
+  test('path and search parameters that all have a default, or none of them required, to leave out', async () => {
+    const defaulted = root.query({
+      route: 'invoke/defaulted/:page',
       method: 'get',
-      params: z.object({ page: z.coerce.number().default(1) }),
+      path: z.object({ page: z.coerce.number().default(1) }),
       query: z.object({ size: z.coerce.number().default(10), q: z.string().optional() }),
-      handler: ({ params, query }) => [params.page, query.size, query.q ?? null],
+      handler: ({ path, query }) => [path.page, query.size, query.q ?? null],
     });
     await expect(new defaulted().invoke()).resolves.toEqual([1, 10, null]);
-    await expect(new defaulted().invoke({ params: { page: '3' } })).resolves.toEqual([3, 10, null]);
-    const mixed = endpoint.query({
-      path: 'invoke/mixed/:page',
+    await expect(new defaulted().invoke({ path: { page: '3' } })).resolves.toEqual([3, 10, null]);
+    const mixed = root.query({
+      route: 'invoke/mixed/:page',
       method: 'get',
-      params: z.object({ page: z.coerce.number().default(1) }),
+      path: z.object({ page: z.coerce.number().default(1) }),
       query: z.object({ q: z.string() }),
-      handler: ({ params, query }) => [params.page, query.q],
+      handler: ({ path, query }) => [path.page, query.q],
     });
     await expect(new mixed().invoke({ query: { q: 'a' } })).resolves.toEqual([1, 'a']);
   });
 
   test('fails a request that fails a schema, as a request over HTTP does', async () => {
-    await expect(new params().invoke({ params: { id: 'seven' } })).rejects.toThrow(
+    await expect(new withPath().invoke({ path: { id: 'seven' } })).rejects.toThrow(
       ZodValidationException,
     );
     await expect(new input().invoke({ input: { id: 'one' } } as never)).rejects.toThrow(
@@ -1057,10 +1259,10 @@ describe('what invoke() takes', () => {
 
 describe("an endpoint's response", () => {
   test('is sent through the HTTP adapter of the app that made it, which `this` does not show', async () => {
-    const Sent = endpoint.mutation({
-      path: 'sent',
-      output: { 201: z.object({ id: z.string() }) },
-      handler: ({ response }) => response(201, { id: 'a' }),
+    const Sent = root.mutation({
+      route: 'sent',
+      output: z.object({ id: z.string() }),
+      handler: () => ({ id: 'a' }),
     });
     @Module({ controllers: [Sent] })
     class OwnModule {}
@@ -1075,7 +1277,7 @@ describe("an endpoint's response", () => {
     };
     // A handler that returns no promise is answered with none.
     expect(instance.handler('the response')).toEqual({ id: 'a' });
-    expect(calls).toEqual([['status', 'the response', 201]]);
+    expect(calls).toEqual([['status', 'the response', 200]]);
     expect(Object.keys(instance)).toEqual([]);
     await app.close();
   });

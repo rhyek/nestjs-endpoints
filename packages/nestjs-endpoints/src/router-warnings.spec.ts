@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { Logger } from '@nestjs/common';
-import { empty, fixtures, pathsOf, start } from '../test/routing';
-import { endpoint } from './endpoint-fn';
-import { EndpointRouter } from './endpoint-router';
+import basic from '../test/fixtures/routing/basic/router';
+import warned from '../test/fixtures/routing/warned/router';
+import { fixtures, pathsOf, start, tree } from '../test/routing';
 import { NestjsEndpoints } from './nestjs-endpoints';
 import { shown } from './routing-files';
 
@@ -22,56 +22,58 @@ const fixture = (name: string) => path.join(fixtures, name);
 describe('the root router of an app, with nothing to serve', () => {
   const nothingIn = (directory: string) => `No endpoint files found in ${shown(directory)}.`;
 
-  test('warns when its folder is not there', async () => {
-    await start(NestjsEndpoints.forRoot({ router: { rootDirectory: fixture('missing') } }));
-    expect(warnings()).toEqual([nothingIn(fixture('missing'))]);
+  test('warns when its folder has no endpoint file', async () => {
+    const t = await tree({ 'router.ts': { router: {} } });
+    await start(NestjsEndpoints.forRoot({ router: (await t.load('router.ts')).default }));
+    expect(warnings()).toEqual([nothingIn(t.dir)]);
   });
 
-  test('warns when its folder has no endpoint file', async () => {
-    await start(NestjsEndpoints.forRoot({ router: { rootDirectory: empty } }));
-    expect(warnings()).toEqual([nothingIn(empty)]);
+  test('says nothing of the folder when its endpoint file exports no endpoint: that file is warned of', async () => {
+    const t = await tree({ 'router.ts': { router: {} }, 'blank.endpoint.ts': '' });
+    await start(NestjsEndpoints.forRoot({ router: (await t.load('router.ts')).default }));
+    expect(warnings()).toEqual([
+      `${shown(t.path('blank.endpoint.ts'))} default-exports no endpoint, so it serves nothing.`,
+    ]);
+  });
+
+  test('says nothing when its only router under it has no endpoint file', async () => {
+    const t = await tree({ 'router.ts': { router: {} }, 'blog/router.ts': { subrouter: {} } });
+    await start(NestjsEndpoints.forRoot({ router: (await t.load('router.ts')).default }));
+    expect(warnings()).toEqual([]);
   });
 
   test('says nothing when it has an endpoint file', async () => {
-    await start(NestjsEndpoints.forRoot({ router: { rootDirectory: fixture('basic') } }));
+    await start(NestjsEndpoints.forRoot({ router: basic }));
     expect(warnings()).toEqual([]);
   });
 
   test('says nothing when it has only routers under it', async () => {
-    await start(NestjsEndpoints.forRoot({ router: { rootDirectory: fixture('siblings') } }));
-    expect(warnings()).toEqual([]);
-  });
-
-  test('says nothing when its only router exports itself by name', async () => {
-    await start(NestjsEndpoints.forRoot({ router: { rootDirectory: fixture('by-hand') } }));
+    const t = await tree({
+      'router.ts': { router: {} },
+      'blog/router.ts': { subrouter: {} },
+      'blog/list.endpoint.ts': { query: { handler: () => [] } },
+      'team/router.ts': { subrouter: {} },
+      'team/list.endpoint.ts': { query: { handler: () => [] } },
+    });
+    await start(NestjsEndpoints.forRoot({ router: (await t.load('router.ts')).default }));
     expect(warnings()).toEqual([]);
   });
 
   test('says nothing when it has only the routers it lists', async () => {
-    const listed = EndpointRouter.create({
-      rootDirectory: empty,
-      basePath: 'listed',
-      endpoints: [endpoint.query({ path: 'in-a-listed-router', handler: () => null })],
+    const library = await tree({
+      'router.ts': { router: { baseRoute: 'listed' } },
+      'in-a-listed-router.endpoint.ts': { query: { handler: () => null } },
     });
-    await start(
-      NestjsEndpoints.forRoot({ router: { rootDirectory: fixture('missing'), routers: [listed] } }),
-    );
-    expect(warnings()).toEqual([]);
-  });
-
-  test('says nothing when its endpoints are listed', async () => {
-    const listed = endpoint.query({ path: '/listed', handler: () => 'listed' });
-    await start(
-      NestjsEndpoints.forRoot({
-        router: { rootDirectory: fixture('missing'), endpoints: [listed] },
-      }),
-    );
+    const listed = (await library.load('router.ts')).default;
+    const app = await tree({ 'router.ts': { router: { externalRouters: [listed] } } });
+    await start(NestjsEndpoints.forRoot({ router: (await app.load('router.ts')).default }));
     expect(warnings()).toEqual([]);
   });
 });
 
 test('a router that is not the root says nothing of an empty folder', async () => {
-  await start(EndpointRouter.create({ rootDirectory: empty }));
+  const t = await tree({ 'router.ts': { router: {} } });
+  await start((await t.load('router.ts')).default);
   expect(warnings()).toEqual([]);
 });
 
@@ -80,8 +82,7 @@ describe('a file named as an endpoint file that default-exports no endpoint', ()
     `${shown(file)} default-exports no endpoint, so it serves nothing.`;
 
   test('is warned of once, whether it is empty or holds other code', async () => {
-    const router = EndpointRouter.create({ rootDirectory: fixture('warned') });
-    expect(pathsOf(await router)).toEqual(['real']);
+    expect(pathsOf(await warned)).toEqual(['real']);
     expect(warnings()).toEqual([
       servesNothing(fixture('warned/blank.endpoint.ts')),
       servesNothing(fixture('warned/unrelated.endpoint.ts')),
@@ -89,10 +90,18 @@ describe('a file named as an endpoint file that default-exports no endpoint', ()
   });
 
   test('is warned of when its default export is something else', async () => {
-    await EndpointRouter.create({ rootDirectory: fixture('not-endpoints') });
+    const t = await tree({
+      'router.ts': { router: {} },
+      'real.endpoint.ts': { query: { handler: () => 'real' } },
+      'settings.endpoint.ts': "export default { url: 'https://example.test' };\n",
+      'text.endpoint.ts':
+        "// Named as an endpoint file, and exports none.\nexport default 'text';\n",
+    });
+    const root = (await t.load('router.ts')).default;
+    await root;
     expect(warnings()).toEqual([
-      servesNothing(fixture('not-endpoints/settings.endpoint.ts')),
-      servesNothing(fixture('not-endpoints/text.endpoint.ts')),
+      servesNothing(t.path('settings.endpoint.ts')),
+      servesNothing(t.path('text.endpoint.ts')),
     ]);
   });
 });

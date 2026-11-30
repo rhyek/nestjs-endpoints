@@ -11,13 +11,15 @@ import {
 } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
-import { endpoint, z, ZodSerializationException, ZodValidationException } from 'nestjs-endpoints';
+import { ZodSerializationException, ZodValidationException } from 'nestjs-endpoints';
 import { tap } from 'rxjs';
 import request from 'supertest';
+import { z } from 'zod';
 import { AppModule } from '../src/app.module';
 import { AppointmentRepositoryToken } from '../src/endpoints/user/appointment/appointment-repository.interface';
 import { AppointmentRepository } from '../src/endpoints/user/appointment/appointment.repository';
 import { UserService } from '../src/endpoints/user/user.service';
+import api from './api';
 import { createApp } from './create-app';
 import { openApiDocument } from './openapi-document';
 
@@ -75,6 +77,52 @@ describe('api', { concurrent: true }, () => {
       serializationExceptionSpy,
     };
   }
+
+  test('an endpoint that answers 204 sends no body, and no content type', async () => {
+    const { req } = await setup();
+    const response = await req.post('/discard').send({ id: 1 }).expect(204);
+    expect(response.text).toBe('');
+    expect(response.headers['content-type']).toBeUndefined();
+  });
+
+  test('an endpoint answers the success status an HttpCode of its decorators sets', async () => {
+    const { req } = await setup();
+    await req.post('/receipt').send({ amount: 5 }).expect(201, { id: 1, amount: 5 });
+  });
+
+  test('headers an endpoint declares are validated and coerced, and others ignored', async () => {
+    const { req } = await setup();
+    await req
+      .get('/tenant?full=true')
+      .set('X-Tenant', 'acme')
+      .set('x-limit', '5')
+      .set('x-other', 'ignored')
+      .expect(200, { tenant: 'acme', limit: 5, full: true });
+    await req.get('/tenant').set('x-tenant', 'acme').expect(200, {
+      tenant: 'acme',
+      limit: null,
+      full: false,
+    });
+  });
+
+  test('a header that fails its schema answers as a search parameter that fails its schema', async () => {
+    const { req, validationExceptionSpy } = await setup();
+    const { body } = await req.get('/tenant').expect(400);
+    expect(body).toMatchObject({
+      statusCode: 400,
+      message: 'Validation failed',
+      errors: [{ code: 'invalid_type', path: ['x-tenant'] }],
+    });
+    expect(validationExceptionSpy).toHaveBeenCalledTimes(1);
+    await req
+      .get('/tenant')
+      .set('x-tenant', 'acme')
+      .set('x-limit', 'many')
+      .expect(400)
+      .expect(({ body: failed }) => {
+        expect(failed.errors).toMatchObject([{ path: ['x-limit'] }]);
+      });
+  });
 
   test('error endpoint throws', async () => {
     const { req, validationExceptionSpy, serializationExceptionSpy } = await setup();
@@ -279,7 +327,7 @@ describe('api', { concurrent: true }, () => {
     expect(serializationExceptionSpy).toHaveBeenCalledTimes(0);
   });
 
-  test('appointment create can return 400 with first schema of union', async () => {
+  test('appointment create answers a result with no other key: the user is not found', async () => {
     const { req, validationExceptionSpy, serializationExceptionSpy } = await setup();
     const date1 = new Date();
     await req
@@ -289,12 +337,12 @@ describe('api', { concurrent: true }, () => {
         userId: 2,
         date: date1.toISOString(),
       })
-      .expect(400, 'User not found');
+      .expect(200, { result: 'user-not-found' });
     expect(validationExceptionSpy).toHaveBeenCalledTimes(0);
     expect(serializationExceptionSpy).toHaveBeenCalledTimes(0);
   });
 
-  test('appointment create can return 200 with only schema', async () => {
+  test('appointment create answers the appointment it created', async () => {
     const { req } = await setup();
     await req
       .post('/user/create')
@@ -311,15 +359,18 @@ describe('api', { concurrent: true }, () => {
         userId: 1,
         date: date.toISOString(),
       })
-      .expect(201);
-    expect(data.body).toMatchObject({
-      id: 1,
-      date: date.toISOString(),
-      address: expect.stringContaining('127.0.0.1'),
+      .expect(200);
+    expect(data.body).toEqual({
+      result: 'created',
+      appointment: {
+        id: 1,
+        date: date.toISOString(),
+        address: expect.stringContaining('127.0.0.1'),
+      },
     });
   });
 
-  test('appointment create can return 400 with second schema of union', async () => {
+  test('appointment create answers a result with keys of its own: the time is taken', async () => {
     const { req, validationExceptionSpy, serializationExceptionSpy } = await setup();
     await req
       .post('/user/create')
@@ -336,7 +387,7 @@ describe('api', { concurrent: true }, () => {
         userId: 1,
         date: date.toISOString(),
       })
-      .expect(201);
+      .expect(200);
     await req
       .post('/user/appointment/create')
       .set('Authorization', 'secret')
@@ -344,10 +395,7 @@ describe('api', { concurrent: true }, () => {
         userId: 1,
         date: date.toISOString(),
       })
-      .expect(400, {
-        message: 'Appointment has conflict',
-        errorCode: 'APPOINTMENT_CONFLICT',
-      });
+      .expect(200, { result: 'conflict', message: 'Appointment has conflict' });
     expect(validationExceptionSpy).toHaveBeenCalledTimes(0);
     expect(serializationExceptionSpy).toHaveBeenCalledTimes(0);
   });
@@ -391,7 +439,7 @@ describe('api', { concurrent: true }, () => {
       {
         expected: 'date',
         code: 'invalid_type',
-        path: ['date'],
+        path: ['appointment', 'date'],
         message: 'Invalid input: expected date, received string',
       },
     ]);
@@ -421,7 +469,7 @@ describe('api', { concurrent: true }, () => {
         userId: 1,
         date: new Date().toISOString(),
       })
-      .expect(201);
+      .expect(200);
     await req
       .post('/user/appointment/count')
       .send({ userId: 1 })
@@ -637,16 +685,21 @@ describe('api', { concurrent: true }, () => {
     await req.post('/recipes/create').send({ name: 'Pasta' }).expect(200, { id: 2, name: 'Pasta' });
   });
 
-  test('manual endpoints router: recipes-manual-1 create works', async () => {
+  test('a HEAD endpoint answers 200 or the status its handler throws, with no body', async () => {
     const { req } = await setup();
-    await req
-      .post('/recipes-manual-1/create')
-      .send({ name: 'Pizza' })
-      .expect(200, { id: 1, name: 'Pizza', manual: true });
-    await req
-      .post('/recipes-manual-1/create')
-      .send({ name: 'Pasta' })
-      .expect(200, { id: 2, name: 'Pasta', manual: true });
+    await req.post('/recipes/create').send({ name: 'Pizza' }).expect(200);
+    const found = await req.head('/recipes/1/exists').expect(200);
+    expect(found.text).toBeUndefined();
+    // Nothing describes a body it doesn't have.
+    expect(found.headers['content-type']).toBeUndefined();
+    await req.head('/recipes/2/exists').expect(404);
+    // Its URL has no other method.
+    await req.post('/recipes/1/exists').expect(404);
+  });
+
+  test('an OPTIONS endpoint answers with its output', async () => {
+    const { req } = await setup();
+    await req.options('/recipes/methods').expect(200, { methods: ['HEAD', 'OPTIONS', 'POST'] });
   });
 
   test('nested endpoints router: recipes create input validation throws', async () => {
@@ -672,27 +725,29 @@ describe('api', { concurrent: true }, () => {
 });
 
 test('a GET endpoint cannot declare input', () => {
-  // A GET request has no body, so `input` is refused by the types (tscheck
-  // fails if this directive goes unused) and when the endpoint is defined.
+  // A GET request has no body, so the types give a GET endpoint no `input`, and defining one
+  // with it, from JavaScript or through a cast, throws.
+  const name = z.object({ name: z.string() });
+  type GetOptions = Parameters<typeof api.query<undefined, undefined, 'get', typeof name>>[0];
+  expectTypeOf<GetOptions['input']>().toEqualTypeOf<undefined>();
   expect(() =>
-    endpoint.query({
+    api.query({
       method: 'get',
-      // @ts-expect-error: `input` is `never` on a GET endpoint.
-      input: z.object({ name: z.string() }),
+      input: name as never,
       handler: () => null,
     }),
   ).toThrow(/a GET endpoint cannot declare `input`/);
 });
 
 test('a request without a body reads as `{}`, unless the input accepts `undefined`', async () => {
-  const allOptional = endpoint.mutation({
-    path: '/no-body/all-optional',
+  const allOptional = api.mutation({
+    route: '/no-body/all-optional',
     input: z.object({ a: z.string().default('x') }),
     output: z.object({ a: z.string() }),
     handler: ({ input }) => input,
   });
-  const optionalBody = endpoint.mutation({
-    path: '/no-body/optional',
+  const optionalBody = api.mutation({
+    route: '/no-body/optional',
     input: z.object({ a: z.string() }).optional(),
     output: z.object({ given: z.boolean() }),
     handler: ({ input }) => ({ given: input !== undefined }),
@@ -717,16 +772,16 @@ test("an HTTP exception's errorCode reaches the client, thrown by a handler or a
       throw new ConflictException('Taken', { errorCode: 'TAKEN' });
     }
   }
-  const weakPassword = endpoint.mutation({
-    path: '/error-code/handler',
+  const weakPassword = api.mutation({
+    route: '/error-code/handler',
     input: z.object({ password: z.string() }),
     output: z.object({ ok: z.boolean() }),
     handler: () => {
       throw new BadRequestException('Password is too weak', { errorCode: 'WEAK_PASSWORD' });
     },
   });
-  const guarded = endpoint.query({
-    path: '/error-code/guard',
+  const guarded = api.query({
+    route: '/error-code/guard',
     guards: [TakenGuard],
     handler: () => null,
   });
@@ -876,22 +931,12 @@ test('spec works', async () => {
             },
           },
           responses: {
-            '201': {
-              description: 'Appointment created',
+            '200': {
+              description: 'The appointment, or why there is none',
               content: {
                 'application/json': {
                   schema: {
-                    $ref: '#/components/schemas/UserAppointmentCreate201Output',
-                  },
-                },
-              },
-            },
-            '400': {
-              description: '',
-              content: {
-                'application/json': {
-                  schema: {
-                    $ref: '#/components/schemas/UserAppointmentCreate400Output',
+                    $ref: '#/components/schemas/UserAppointmentCreateOutput',
                   },
                 },
               },
@@ -995,35 +1040,37 @@ test('spec works', async () => {
           },
           required: ['userId', 'date'],
         },
-        UserAppointmentCreate201Output: {
-          type: 'object',
-          properties: {
-            id: {
-              type: 'number',
-            },
-            date: {},
-            address: {
-              type: 'string',
-            },
-          },
-          required: ['id', 'date', 'address'],
-        },
-        UserAppointmentCreate400Output: {
+        UserAppointmentCreateOutput: {
+          description: 'The appointment, or why there is none',
           oneOf: [
             {
-              type: 'string',
+              type: 'object',
+              properties: {
+                result: { type: 'string', enum: ['created'] },
+                appointment: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'number' },
+                    date: { type: 'string', format: 'date-time' },
+                    address: { type: 'string' },
+                  },
+                  required: ['id', 'date', 'address'],
+                },
+              },
+              required: ['result', 'appointment'],
+            },
+            {
+              type: 'object',
+              properties: { result: { type: 'string', enum: ['user-not-found'] } },
+              required: ['result'],
             },
             {
               type: 'object',
               properties: {
-                message: {
-                  type: 'string',
-                },
-                errorCode: {
-                  type: 'string',
-                },
+                result: { type: 'string', enum: ['conflict'] },
+                message: { type: 'string' },
               },
-              required: ['message', 'errorCode'],
+              required: ['result', 'message'],
             },
           ],
         },
@@ -1085,59 +1132,6 @@ test('spec works', async () => {
   });
   expect(parsed).toMatchObject({
     paths: {
-      '/recipes-manual-1/create': {
-        post: {
-          operationId: 'RecipesManual1Create',
-          summary: '',
-          tags: ['recipes-manual-1'],
-          parameters: [],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  $ref: '#/components/schemas/RecipesManual1CreateInput',
-                },
-              },
-            },
-          },
-          responses: {
-            '200': {
-              description: '',
-              content: {
-                'application/json': {
-                  schema: {
-                    $ref: '#/components/schemas/RecipesManual1CreateOutput',
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-    components: {
-      schemas: {
-        RecipesManual1CreateOutput: {
-          type: 'object',
-          properties: {
-            id: {
-              type: 'number',
-            },
-            name: {
-              type: 'string',
-            },
-            manual: {
-              type: 'boolean',
-            },
-          },
-          required: ['id', 'name', 'manual'],
-        },
-      },
-    },
-  });
-  expect(parsed).toMatchObject({
-    paths: {
       '/user/list-for-router-with-path': {
         post: {
           operationId: 'UserListForRouterWithPath',
@@ -1149,66 +1143,6 @@ test('spec works', async () => {
                 'application/json': {
                   schema: {
                     $ref: '#/components/schemas/UserListForRouterWithPathOutput',
-                  },
-                },
-              },
-            },
-          },
-          summary: '',
-          tags: ['user'],
-        },
-      },
-      '/src/endpoints/user/list/user-list-no-path': {
-        post: {
-          operationId: 'SrcEndpointsUserListUserListNoPath',
-          parameters: [],
-          responses: {
-            '200': {
-              description: '',
-              content: {
-                'application/json': {
-                  schema: {
-                    $ref: '#/components/schemas/SrcEndpointsUserListUserListNoPathOutput',
-                  },
-                },
-              },
-            },
-          },
-          summary: '',
-          tags: ['src/endpoints/user/list'],
-        },
-      },
-      '/user/list-with-path': {
-        post: {
-          operationId: 'UserListWithPath',
-          parameters: [],
-          responses: {
-            '200': {
-              description: '',
-              content: {
-                'application/json': {
-                  schema: {
-                    $ref: '#/components/schemas/UserListWithPathOutput',
-                  },
-                },
-              },
-            },
-          },
-          summary: '',
-          tags: ['user'],
-        },
-      },
-      '/user/list-with-path-no-suffix': {
-        post: {
-          operationId: 'UserListWithPathNoSuffix',
-          parameters: [],
-          responses: {
-            '200': {
-              description: '',
-              content: {
-                'application/json': {
-                  schema: {
-                    $ref: '#/components/schemas/UserListWithPathNoSuffixOutput',
                   },
                 },
               },

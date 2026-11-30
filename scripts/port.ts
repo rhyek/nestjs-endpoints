@@ -1,10 +1,12 @@
-// Prints a port of this repository's block as this checkout has it (see ../ports.ts), for a
-// package.json script that passes one on its command line: `node scripts/port.ts 22510`.
-import { port } from '../ports.ts';
+// Prints a port of this repository's block, by its name in ../ports.ts, as this checkout has it,
+// for a package.json script that passes one on its command line: `node scripts/port.ts docs`.
+import { PORTS, port, type PortName } from '../ports.ts';
 
-const [arg] = process.argv.slice(2);
-if (!arg || !/^\d+$/.test(arg)) {
-  process.stderr.write('usage: node scripts/port.ts <port of the main checkout>\n');
+const [name] = process.argv.slice(2);
+if (!name || !Object.hasOwn(PORTS, name)) {
+  process.stderr.write(
+    `usage: node scripts/port.ts <name>, one of: ${Object.keys(PORTS).join(', ')}\n`,
+  );
   process.exit(2);
 }
-process.stdout.write(`${port(Number(arg))}\n`);
+process.stdout.write(`${port(name as PortName)}\n`);

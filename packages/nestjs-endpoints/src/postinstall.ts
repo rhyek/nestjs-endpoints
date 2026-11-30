@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { syncAgentFiles } from './agent-files';
+import { findUp } from './find-up';
 import { readOwnVersion } from './package-json';
 import { isWithin } from './path-within';
 
@@ -37,10 +38,12 @@ export function runPostinstall(opts: {
     ) {
       return;
     }
-    const root = checkoutOf(project);
-    if (!root) {
+    // The root of the git checkout the install ran in: the folder holding `.git`.
+    const git = findUp(project, '.git');
+    if (!git) {
       return;
     }
+    const root = path.dirname(git);
     const changed = syncAgentFiles({ root, installed, version: opts.version });
     if (changed.length > 0) {
       const files = changed.map((file) => path.relative(root, file)).join(', ');
@@ -57,18 +60,6 @@ export function runPostinstall(opts: {
 function isCI(env: Record<string, string | undefined>): boolean {
   const ci = env.CI?.trim().toLowerCase();
   return ci !== undefined && ci !== '' && ci !== 'false' && ci !== '0';
-}
-
-/** The root of the git checkout `dir` is in (the directory holding `.git`), or `null`. */
-function checkoutOf(dir: string): string | null {
-  for (let current = dir; ; current = path.dirname(current)) {
-    if (fs.existsSync(path.join(current, '.git'))) {
-      return current;
-    }
-    if (path.dirname(current) === current) {
-      return null;
-    }
-  }
 }
 
 /** The package's `postinstall` entry, called by `postinstall.js` at the package's root. */

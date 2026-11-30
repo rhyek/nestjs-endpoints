@@ -1,13 +1,14 @@
 import { Module } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { endpoint, z } from 'nestjs-endpoints';
 import request from 'supertest';
+import { z } from 'zod';
+import api from './api';
 import { createApp } from './create-app';
 
 describe('raw input', () => {
   test('raw input is available in the handler', async () => {
-    const testEndpoint = endpoint.mutation({
-      path: '/test',
+    const testEndpoint = api.mutation({
+      route: '/test',
       input: z.object({
         name: z.string(),
       }),

@@ -1,34 +1,16 @@
-import {
-  CallHandler,
-  ExecutionContext,
-  Injectable,
-  Module,
-  NestInterceptor,
-  Type,
-} from '@nestjs/common';
+import { CallHandler, ExecutionContext, Injectable, Module, NestInterceptor } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { NestjsEndpoints, ZodValidationException } from 'nestjs-endpoints';
 import { Observable, catchError, throwError } from 'rxjs';
 import { ZodError } from 'zod';
 import { AuthModule } from './auth/auth.module';
-import BlogRouterModule from './blog/router.module';
-import { HelloService } from './endpoints/hello.service';
-import { RecipesManualEndpointsRouterModule } from './endpoints/recipes-manual/router.module';
-import {
-  AppointmentRepositoryToken,
-  IAppointmentRepository,
-} from './endpoints/user/appointment/appointment-repository.interface';
-import { AppointmentRepository } from './endpoints/user/appointment/appointment.repository';
-import { UserListModule } from './endpoints/user/list/user-list.module';
-import { UserRepository } from './endpoints/user/user.repository';
-import { UserRepositoryToken } from './endpoints/user/user.repository.token';
-import { IUserRepository, UserService } from './endpoints/user/user.service';
-import SecuredRouterModule from './secured/router.module';
-import ShopRouterModule from './shop/router.module';
-import TeamRouterModule from './team/router.module';
+import blogRouter from './blog/router';
+import router from './endpoints/router';
+import securedRouter from './secured/router';
+import shopRouter from './shop/router';
 import { VanillaController } from './vanilla.controller';
-import VenuesRouterModule from './venues/router';
-import WorkspaceRouterModule from './workspace/router.module';
+import venuesRouter from './venues/router';
+import workspaceRouter from './workspace/router';
 
 @Injectable()
 export class ZodErrorInterceptor implements NestInterceptor {
@@ -47,32 +29,12 @@ export class ZodErrorInterceptor implements NestInterceptor {
 @Module({
   imports: [
     AuthModule,
-    NestjsEndpoints.forRoot({
-      router: {
-        rootDirectory: './endpoints',
-        imports: [AuthModule],
-        providers: [
-          UserService,
-          {
-            provide: UserRepositoryToken,
-            useClass: UserRepository as Type<IUserRepository>,
-          },
-          {
-            provide: AppointmentRepositoryToken,
-            useClass: AppointmentRepository as Type<IAppointmentRepository>,
-          },
-          HelloService,
-        ],
-      },
-    }),
-    RecipesManualEndpointsRouterModule,
-    ShopRouterModule,
-    BlogRouterModule,
-    SecuredRouterModule,
-    WorkspaceRouterModule,
-    TeamRouterModule,
-    VenuesRouterModule,
-    UserListModule,
+    NestjsEndpoints.forRoot({ router }),
+    shopRouter,
+    blogRouter,
+    securedRouter,
+    workspaceRouter,
+    venuesRouter,
   ],
   providers: [
     {

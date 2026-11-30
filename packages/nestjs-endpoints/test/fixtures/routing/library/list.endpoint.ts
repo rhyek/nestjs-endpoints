@@ -1,5 +1,5 @@
 import router from './router';
 
-export default router.endpoint.query({
+export default router.query({
   handler: (given: object) => Object.keys(given).sort(),
 });

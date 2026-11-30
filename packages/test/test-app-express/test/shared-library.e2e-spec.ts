@@ -1,6 +1,12 @@
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { createInstalledProject, filesIn, platformPackage, run } from './installed-project';
+import {
+  createInstalledProject,
+  filesIn,
+  platformPackage,
+  run,
+  writeFiles,
+} from './installed-project';
 
 // A monorepo whose app and whose library each resolved `nestjs-endpoints` for itself: two
 // copies of the package in one process. What the library's copy made is the app's own.
@@ -18,51 +24,57 @@ export interface AppUser {
   id: string;
 }
 `,
-  // The library: a router of endpoints the apps share. Its `nestjs-endpoints` is the copy in
-  // its own `node_modules`, not the app's. It names what its endpoints are given, and where
-  // it is unless the app says: an environment variable, read as the file loads.
-  'libs/shared-backend/index.ts': `import { EndpointRouter } from 'nestjs-endpoints';
-import type { AppUser, Db } from '../di/index.ts';
+  // The library: a router of endpoints the apps share, in a folder of its own. Its
+  // `nestjs-endpoints` is the copy in its own `node_modules`, not the app's. It names what its
+  // endpoints are given, and where it is unless the app says: an environment variable, read as
+  // the file loads.
+  'libs/shared-backend/endpoints/router.ts': `import { given, router } from 'nestjs-endpoints';
+import type { AppUser, Db } from '../../di/index.ts';
 
-export const sharedRouter = EndpointRouter.create({
-  rootDirectory: './endpoints',
-  basePath: process.env.SHARED_BASE_PATH ?? 'shared',
+export default router({
+  baseRoute: process.env.SHARED_BASE_PATH ?? 'shared',
   namespace: 'shared',
   description: 'What the apps share',
-  expects: { db: EndpointRouter.given<Db>(), user: EndpointRouter.given<AppUser>() },
+  expects: { db: given<Db>(), user: given<AppUser>() },
 });
-
-export { EndpointRouter as LibraryEndpointRouter };
 `,
-  'libs/shared-backend/endpoints/whoami.endpoint.ts': `import { z } from 'nestjs-endpoints';
-import { sharedRouter } from '../index.ts';
+  'libs/shared-backend/endpoints/whoami.endpoint.ts': `import { z } from 'zod';
+import router from './router.ts';
 
-export default sharedRouter.endpoint.query({
+export default router.query({
   method: 'get',
   output: z.object({ user: z.string(), rows: z.array(z.string()) }),
   handler: ({ db, user }) => ({ user: user.id, rows: db.query('select 1') }),
 });
 `,
-  'endpoints/own.endpoint.ts': `import { endpoint, z } from 'nestjs-endpoints';
+  // A shared schema its input and its output convert differently: the output is its twin's.
+  'libs/shared-backend/endpoints/address.endpoint.ts': `import { z } from 'zod';
+import router from './router.ts';
 
-export default endpoint.query({
-  method: 'get',
-  output: z.object({ own: z.boolean() }),
-  handler: () => ({ own: true }),
+const Address = z
+  .object({ city: z.string(), country: z.string().default('GT') })
+  .meta({ id: 'Address' });
+
+export default router.mutation({
+  input: z.object({ address: Address }),
+  output: z.object({ address: Address }),
+  handler: ({ input }) => ({ address: { country: 'GT', ...input.address } }),
 });
 `,
-  // The app: it says what `db` and `user` are, and may say where the library's router is.
-  'app.module.ts': `import path from 'node:path';
-import {
+  'libs/shared-backend/index.ts': `export { default as sharedRouter } from './endpoints/router.ts';
+export { router as libraryRouter } from 'nestjs-endpoints';
+`,
+  // The app's root router: it says what `db` and `user` are, and may say where the library's
+  // router is.
+  'endpoints/router.ts': `import {
   type CallHandler,
   createParamDecorator,
   type ExecutionContext,
   Injectable,
-  Module,
 } from '@nestjs/common';
-import { decorated, NestjsEndpoints } from 'nestjs-endpoints';
-import type { AppUser, Db } from './libs/di/index.ts';
-import { sharedRouter } from './libs/shared-backend/index.ts';
+import { decorated, router } from 'nestjs-endpoints';
+import type { AppUser, Db } from '../libs/di/index.ts';
+import { sharedRouter } from '../libs/shared-backend/index.ts';
 
 class PgDb implements Db {
   query(sql: string) {
@@ -96,32 +108,47 @@ class RootInterceptor {
 }
 Injectable()(RootInterceptor);
 
+export default router({
+  baseRoute: 'api',
+  providers: [PgDb],
+  middleware: [
+    (_req: unknown, _res: unknown, next: () => void) => {
+      ran.push('middleware');
+      next();
+    },
+  ],
+  guards: [RootGuard],
+  interceptors: [RootInterceptor],
+  context: {
+    inject: { db: PgDb },
+    injectOnRequest: { user: decorated<AppUser>(CurrentUser()) },
+  },
+  externalRouters: [
+    process.env.MOUNT_AT
+      ? sharedRouter.register({ baseRoute: process.env.MOUNT_AT })
+      : sharedRouter,
+  ],
+});
+`,
+  'endpoints/own.endpoint.ts': `import { z } from 'zod';
+import router from './router.ts';
+
+export default router.query({
+  method: 'get',
+  output: z.object({ own: z.boolean() }),
+  handler: () => ({ own: true }),
+});
+`,
+  'app.module.ts': `import path from 'node:path';
+import { Module } from '@nestjs/common';
+import { NestjsEndpoints } from 'nestjs-endpoints';
+import router from './endpoints/router.ts';
+
 export class AppModule {}
 Module({
   imports: [
     NestjsEndpoints.forRoot({
-      router: {
-        rootDirectory: './endpoints',
-        basePath: 'api',
-        providers: [PgDb],
-        middleware: [
-          (_req: unknown, _res: unknown, next: () => void) => {
-            ran.push('middleware');
-            next();
-          },
-        ],
-        guards: [RootGuard],
-        interceptors: [RootInterceptor],
-        context: {
-          inject: { db: PgDb },
-          injectOnRequest: { user: decorated<AppUser>(CurrentUser()) },
-        },
-        routers: [
-          process.env.MOUNT_AT
-            ? sharedRouter.register({ basePath: process.env.MOUNT_AT })
-            : sharedRouter,
-        ],
-      },
+      router,
       clients: () => [
         { type: 'axios', outputFile: path.resolve('generated/client.ts') },
         { type: 'react-query', outputFile: path.resolve('generated/hooks.tsx') },
@@ -133,9 +160,10 @@ Module({
 `,
   // Starts the app, calls the routes it is given, and prints what it saw as a line of JSON.
   'serve.ts': `import { NestFactory } from '@nestjs/core';
-import { EndpointRouter } from 'nestjs-endpoints';
-import { AppModule, ran } from './app.module.ts';
-import { LibraryEndpointRouter } from './libs/shared-backend/index.ts';
+import { router } from 'nestjs-endpoints';
+import { AppModule } from './app.module.ts';
+import { ran } from './endpoints/router.ts';
+import { libraryRouter } from './libs/shared-backend/index.ts';
 
 const [platformPackage, ...routes] = process.argv.slice(2);
 const platform: Record<string, unknown> = await import(platformPackage!);
@@ -157,7 +185,7 @@ for (const route of routes) {
 await app.close();
 console.log(
   JSON.stringify({
-    twoCopies: (EndpointRouter as unknown) !== LibraryEndpointRouter,
+    twoCopies: (router as unknown) !== libraryRouter,
     replies,
     ranFor,
   }),
@@ -172,11 +200,8 @@ describe("an app with a router a library made with the library's own copy of the
   let directory: string;
 
   beforeAll(async () => {
-    directory = await createInstalledProject('shared-library-');
-    for (const [file, source] of Object.entries(sources)) {
-      await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
-      await writeFile(path.join(directory, file), source);
-    }
+    directory = await createInstalledProject('shared-library-', 'installed');
+    await writeFiles(directory, sources);
     // The library's copy: the same files in a folder of its own, which Node loads again. Its
     // dependencies are the project's, as NestJS must be one for the app and the library.
     await cp(
@@ -250,10 +275,17 @@ describe("an app with a router a library made with the library's own copy of the
   function expectTheLibraryIn(written: Record<string, string>) {
     expect(written['client.ts']).toMatch(/\bapiOwn: /);
     expect(written['client.ts']).toMatch(
-      /\/\*\* What the apps share \*\/\s+shared: \{\s+apiSharedWhoami: /,
+      /\/\*\* What the apps share \*\/\s+shared: \{\s+(?:\/\*\*[\s\S]*?\*\/\s+)?apiSharedAddress: .+\s+(?:\/\*\*[\s\S]*?\*\/\s+)?apiSharedWhoami: /,
     );
     expect(written['hooks.tsx']).toMatch(/\/\*\* What the apps share \*\/\s+shared: \{/);
     expect(written['hooks.tsx']).toContain('useApiSharedWhoami');
+    // Named as the app names it: the library's endpoints are documented with the app's schemas.
+    expect(written['client/types.ts']).toMatch(
+      /export type ApiSharedAddressOutput = \{\s+address: AddressOutput;\s+\}$/m,
+    );
+    expect(written['client/types.ts']).toMatch(
+      /export type ApiSharedAddressInput = \{\s+address: Address;\s+\}$/m,
+    );
     const all = Object.values(written).join('\n');
     expect(all).toContain('/api/shared/whoami');
     expect(all).toContain('/api/own');

@@ -1,7 +1,9 @@
-import { Injectable, Module, Scope } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { endpoint, EndpointRouter, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { AppModule } from '../src/app.module';
+import crateRouter from '../src/crate/router';
+import api from './api';
 import { createApp } from './create-app';
 import { openApiDocument, schemaRefs } from './openapi-document';
 
@@ -47,14 +49,64 @@ describe('the document @nestjs/swagger builds from the endpoints alone', () => {
     expect(operation['x-namespace']).toEqual(['venues', 'tables']);
   });
 
+  test("has every path parameter of an endpoint's URL, a string where its `path` doesn't declare it", async () => {
+    const document = await documentOf(
+      moduleOf(
+        api.mutation({ route: '/drafts/:slug/publish', handler: () => null }),
+        api.query({
+          route: '/orgs/:orgId/members/:memberId',
+          path: z.object({ memberId: z.coerce.number() }),
+          handler: () => null,
+        }),
+      ),
+    );
+    expect((document.paths['/drafts/{slug}/publish'] as any).post.parameters).toEqual([
+      { name: 'slug', in: 'path', required: true, schema: { type: 'string' } },
+    ]);
+    expect((document.paths['/orgs/{orgId}/members/{memberId}'] as any).post.parameters).toEqual([
+      { name: 'orgId', in: 'path', required: true, schema: { type: 'string' } },
+      { name: 'memberId', in: 'path', required: true, schema: { type: 'number' } },
+    ]);
+  });
+
+  test('has the success status an endpoint answers, an HttpCode of its decorators being one', async () => {
+    const document = await documentOf(AppModule);
+    expect((document.paths['/receipt'] as any).post.responses).toEqual({
+      '201': {
+        description: 'The receipt issued',
+        content: {
+          'application/json': { schema: { $ref: '#/components/schemas/ReceiptOutput' } },
+        },
+      },
+    });
+  });
+
+  test("has a header parameter for each of an endpoint's headers, required as its schema says", async () => {
+    const document = await documentOf(AppModule);
+    expect((document.paths['/tenant'] as any).get.parameters).toEqual([
+      { name: 'full', in: 'query', required: false, schema: { type: 'boolean' } },
+      {
+        name: 'x-tenant',
+        in: 'header',
+        required: true,
+        description: 'The tenant the request is for',
+        schema: { type: 'string', minLength: 1, description: 'The tenant the request is for' },
+      },
+      {
+        name: 'x-limit',
+        in: 'header',
+        required: false,
+        schema: { type: 'integer', minimum: -9007199254740991, maximum: 9007199254740991 },
+      },
+    ]);
+  });
+
   test('has the path, the name and the path parameters of an endpoint whose URL has text beside a parameter', async () => {
     const one = (path: string) =>
-      endpoint.query({ path, params: z.object({ name: z.string() }), handler: () => null });
-    const router = EndpointRouter.create({
-      basePath: 'files',
-      endpoints: [one(':name/view'), one('named/:name.json')],
-    });
-    const document = await documentOf(router);
+      api.query({ route: path, path: z.object({ name: z.string() }), handler: () => null });
+    const document = await documentOf(
+      moduleOf(one('files/:name/view'), one('files/named/:name.json')),
+    );
     // As the endpoints describe themselves to the generated clients.
     const operations = Object.entries(document.paths).map(([path, { post }]) => ({
       path,
@@ -78,13 +130,13 @@ describe('the document @nestjs/swagger builds from the endpoints alone', () => {
     const price = z
       .object({ amount: z.number(), currency: z.string().default('USD') })
       .meta({ id: 'OrderPrice' });
-    const quote = endpoint.mutation({
-      path: '/order-price/quote',
+    const quote = api.mutation({
+      route: '/order-price/quote',
       input: z.object({ price }),
       handler: () => ({}),
     });
-    const read = endpoint.query({
-      path: '/order-price/read',
+    const read = api.query({
+      route: '/order-price/read',
       output: z.object({ price }),
       handler: () => ({ price: { amount: 1, currency: 'USD' } }),
     });
@@ -108,13 +160,13 @@ describe('the document @nestjs/swagger builds from the endpoints alone', () => {
     const weight = z
       .object({ grams: z.number(), unit: z.string().default('g') })
       .meta({ id: 'ParcelWeight' });
-    const send = endpoint.mutation({
-      path: '/parcel/send',
+    const send = api.mutation({
+      route: '/parcel/send',
       input: z.object({ weight }),
       handler: () => ({}),
     });
-    const track = endpoint.query({
-      path: '/parcel/track',
+    const track = api.query({
+      route: '/parcel/track',
       output: z.object({ weight }),
       handler: () => ({ weight: { grams: 1, unit: 'g' } }),
     });
@@ -141,32 +193,8 @@ describe('the document @nestjs/swagger builds from the endpoints alone', () => {
   });
 
   test("names the shared schemas of a router's endpoints that no app has instantiated yet", async () => {
-    // An endpoint that injects a request-scoped provider is created per request.
-    @Injectable({ scope: Scope.REQUEST })
-    class Tenant {}
-    const size = z
-      .object({ cm: z.number(), unit: z.string().default('cm') })
-      .meta({ id: 'CrateSize' });
-    const router = EndpointRouter.create({
-      basePath: 'crate',
-      providers: [Tenant],
-      endpoints: [
-        endpoint.mutation({
-          path: 'pack',
-          input: z.object({ size }),
-          inject: { tenant: Tenant },
-          handler: () => ({}),
-        }),
-        endpoint.query({
-          path: 'measure',
-          output: z.object({ size }),
-          inject: { tenant: Tenant },
-          handler: () => ({ size: { cm: 1, unit: 'cm' } }),
-        }),
-      ],
-    });
-
-    const document = await documentOf(router);
+    // Its endpoints inject a request-scoped provider: each is created per request.
+    const document = await documentOf(crateRouter);
 
     expect(Object.keys(document.components!.schemas!).sort()).toEqual([
       'CrateMeasureOutput',
@@ -177,19 +205,19 @@ describe('the document @nestjs/swagger builds from the endpoints alone', () => {
   });
 
   test('is not broken by another app whose endpoints disagree on a schema', async () => {
-    const stock = endpoint.query({
-      path: '/warehouse/stock',
+    const stock = api.query({
+      route: '/warehouse/stock',
       output: z.object({ units: z.number() }),
       handler: () => ({ units: 1 }),
     });
     // Two schemas under one id.
-    const move = endpoint.mutation({
-      path: '/warehouse/move',
+    const move = api.mutation({
+      route: '/warehouse/move',
       input: z.object({ bin: z.object({ aisle: z.string() }).meta({ id: 'WarehouseBin' }) }),
       handler: () => ({}),
     });
-    const relabel = endpoint.mutation({
-      path: '/warehouse/relabel',
+    const relabel = api.mutation({
+      route: '/warehouse/relabel',
       input: z.object({ bin: z.object({ label: z.number() }).meta({ id: 'WarehouseBin' }) }),
       handler: () => ({}),
     });
@@ -209,8 +237,8 @@ describe('the document @nestjs/swagger builds from the endpoints alone', () => {
 
   test('reads a literal as a one-value enum and keeps the first of several examples', async () => {
     // What `@nestjs/swagger` does to every schema it is given as a Standard Schema.
-    const label = endpoint.query({
-      path: '/parcel/label',
+    const label = api.query({
+      route: '/parcel/label',
       output: z.object({
         kind: z.literal('label'),
         carrier: z.string().meta({ examples: ['dhl', 'ups'] }),
@@ -227,8 +255,8 @@ describe('the document @nestjs/swagger builds from the endpoints alone', () => {
   });
 
   test("gives a parameter its schema's description", async () => {
-    const find = endpoint.query({
-      path: '/parcel/find',
+    const find = api.query({
+      route: '/parcel/find',
       method: 'get',
       query: z.object({ code: z.string().describe('The tracking code') }),
       handler: () => ({}),

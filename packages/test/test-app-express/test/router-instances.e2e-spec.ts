@@ -4,10 +4,10 @@ import checkpoints from '../src/checkpoints/router';
 import { appWith } from './app-with';
 
 // The checkpoints tree: `checkpoints` has providers, a guard, a guard made for each request
-// and an interceptor; `gate`, made with its child(), provides a badge of its own; `inner`,
-// made with that one's child(), lists the provider, the guard and the interceptor again;
-// `leaf`, made with the child() of `checkpoints`, lists the guard and the interceptor again
-// and has no router under it; `annex` is made with create().
+// and an interceptor; `gate`, made with its subrouter(), provides a badge of its own; `inner`,
+// made with that one's subrouter(), lists the provider, the guard and the interceptor again;
+// `leaf`, made with the subrouter() of `checkpoints`, lists the guard and the interceptor
+// again and has no router under it.
 describe('the providers, guards and interceptors of a router', () => {
   let app: INestApplication;
   beforeAll(async () => {
@@ -23,7 +23,6 @@ describe('the providers, guards and interceptors of a router', () => {
   const top = () => seen('/checkpoints/seen');
   const gate = () => seen('/checkpoints/gate/seen');
   const inner = () => seen('/checkpoints/gate/inner/seen');
-  const annex = () => seen('/checkpoints/annex/seen');
   const own = () => seen('/checkpoints/gate/own');
   const leaf = () => seen('/checkpoints/leaf/own');
   const guards = ({ checks }: Seen) => checks.filter((check) => check.startsWith('guard '));
@@ -41,37 +40,35 @@ describe('the providers, guards and interceptors of a router', () => {
       const own = guards(await top());
       expect(own).toEqual([expect.stringMatching(/^guard \d+ of checkpoints$/)]);
       expect(guards(await gate())).toEqual(own);
-      expect(guards(await annex())).toEqual(own);
     });
 
     test('an interceptor, made with what its router provides', async () => {
       const own = interceptors(await top());
       expect(own).toEqual([expect.stringMatching(/^interceptor \d+ of checkpoints$/)]);
       expect(interceptors(await gate())).toEqual(own);
-      expect(interceptors(await annex())).toEqual(own);
     });
 
     test('a guard made for each request, for that request', async () => {
-      for (const path of [top, gate, inner, annex]) {
+      for (const path of [top, gate, inner]) {
         expect((await path()).checks).toContain('request guard of this request');
       }
     });
   });
 
   describe('listed again by a router or an endpoint under it, are an instance of their own', () => {
-    test('a provider, by a child router', async () => {
+    test('a provider, by a subrouter', async () => {
       const { ledger } = await top();
       const own = (await inner()).ledger;
       expect(own).toEqual(expect.any(Number));
       expect(own).not.toBe(ledger);
     });
 
-    test('a guard, by a child router, made with what it provides, which runs after the one above', async () => {
+    test('a guard, by a subrouter, made with what it provides, which runs after the one above', async () => {
       const [above] = guards(await top());
       expect(guards(await inner())).toEqual([above, expect.stringMatching(/^guard \d+ of gate$/)]);
     });
 
-    test('an interceptor, by a child router, made with what it provides, inside the one above', async () => {
+    test('an interceptor, by a subrouter, made with what it provides, inside the one above', async () => {
       const [above] = interceptors(await top());
       expect(interceptors(await inner())).toEqual([
         above,

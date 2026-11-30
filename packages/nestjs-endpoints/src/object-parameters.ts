@@ -1,8 +1,9 @@
 import { applyDecorators } from '@nestjs/common';
 import { z, ZodPipe, ZodTransform } from 'zod';
-import { documented, type DocumentedSchema } from './document-schemas';
-import { unalias } from './shared-schemas';
-import { ApiParam, ApiQuery } from './swagger';
+import { failure } from './failure';
+import { unalias } from './json-refs';
+import { operationParameter, parameterDecorator } from './operation';
+import { swaggerSchema } from './swagger-schemas';
 import { ConvertedSchema, JsonSchema, toJsonSchema } from './zod-to-openapi';
 
 /** An object schema, bare or behind a transform or preprocess step. */
@@ -54,6 +55,61 @@ export function valueShape(schema: JsonSchema, components: Record<string, JsonSc
   return 'value';
 }
 
+/** A header name: an RFC 9110 token, in lowercase. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/;
+
+/**
+ * The headers OpenAPI ignores as parameters of an operation, so that a client generated from the
+ * document would not send them, with what sets each instead.
+ */
+const IGNORED_HEADERS: Record<string, string> = {
+  authorization: 'Check it in a guard of the endpoint instead.',
+  accept: 'A request sets it from the responses it accepts.',
+  'content-type': 'A request sets it from its body.',
+};
+
+/** Whether `schema` describes a single value: neither it nor any member of its union an array or an object. */
+function singleValue(schema: JsonSchema, components: Record<string, JsonSchema>): boolean {
+  const resolved = unalias(schema, components);
+  const members = (resolved.oneOf ?? resolved.anyOf) as JsonSchema[] | undefined;
+  return members
+    ? members.every((member) => singleValue(member, components))
+    : valueShape(resolved, components) === 'value';
+}
+
+/**
+ * What is wrong with a header of an endpoint's `headers`, of schema `schema`, or `undefined` when
+ * nothing is.
+ */
+export function headerProblem(
+  name: string,
+  schema: JsonSchema,
+  components: Record<string, JsonSchema>,
+): string | undefined {
+  if (!HEADER_NAME.test(name.toLowerCase())) {
+    return (
+      'is not a header name, which is lowercase letters, digits and the characters ' +
+      "!#$%&'*+-.^_`|~."
+    );
+  }
+  if (name !== name.toLowerCase()) {
+    return `is not in lowercase. Name it \`${name.toLowerCase()}\`, as a request has it.`;
+  }
+  if (Object.hasOwn(IGNORED_HEADERS, name)) {
+    return (
+      'is one OpenAPI ignores as a parameter of an operation, so a client generated from the ' +
+      `document would not send it. ${IGNORED_HEADERS[name]}`
+    );
+  }
+  if (!singleValue(schema, components)) {
+    return (
+      'is not a single value. A header has one value, such as a string, a number or a ' +
+      'boolean, and its schema here is an array or an object.'
+    );
+  }
+  return undefined;
+}
+
 /** An object schema's conversion, and its properties as parameters. */
 export type ObjectConversion = ConvertedSchema & { parameters: ObjectParameter[] };
 
@@ -63,15 +119,15 @@ export type ObjectConversion = ConvertedSchema & { parameters: ObjectParameter[]
  * and the components it names. An object with a `.meta({ id })` converts to
  * a `$ref`; its properties are read from the component it names, which stays
  * in `components`. `at` names the schema in the error thrown when the
- * conversion is not an object, e.g. `The query of endpoint "Search" (POST
- * /search)`.
+ * conversion is not an object, e.g. `The path of endpoint "Search" (POST
+ * /search/:id)`.
  */
 export function convertObject(zodObject: ObjectSchemaLike, at = 'The schema'): ObjectConversion {
   const { json, components } = toJsonSchema(unwrapObject(zodObject), 'input');
   const object = unalias(json, components);
   const properties = object.properties as Record<string, JsonSchema> | undefined;
   if (object.type !== 'object' || !properties) {
-    throw new Error(
+    throw failure(
       `${at} must be an object schema, so that its properties can be ` +
         `parameters; it converts to ${JSON.stringify(json)}`,
     );
@@ -87,28 +143,6 @@ export function convertObject(zodObject: ObjectSchemaLike, at = 'The schema'): O
     })),
     components,
   };
-}
-
-/**
- * The `@ApiQuery()` or `@ApiParam()` decorators of an object's parameters, each with its
- * schema as `document` gives it. Path parameters are always required in OpenAPI. An object
- * search parameter is a `deepObject` (`?add[a]=1&add[b]=2`).
- */
-export function apiParameters(
-  where: 'query' | 'path',
-  parameters: ObjectParameter[],
-  document: (schema: JsonSchema) => DocumentedSchema,
-) {
-  return parameters.map(({ name, required, schema, shape }) =>
-    where === 'query'
-      ? ApiQuery({
-          name,
-          required,
-          standardSchema: document(schema),
-          ...(shape === 'object' && { style: 'deepObject', explode: true }),
-        })
-      : ApiParam({ name, required: true, standardSchema: document(schema) }),
-  );
 }
 
 /**
@@ -142,12 +176,42 @@ export function loneValuesAsArrays(
 }
 
 /**
+ * How an endpoint reads its `query` or `headers` before validating them, decided once from the
+ * object's parameters: a missing object as `{}`, a lone value of an array parameter (`?tags=a`,
+ * which a query string parser reads as a string) as a one-item array (see
+ * {@link loneValuesAsArrays}), and the values the object doesn't name kept or dropped, as
+ * `others` says.
+ */
+export function parametersReader(
+  parameters: readonly ObjectParameter[],
+  { others }: { others: 'kept' | 'dropped' },
+): (raw: unknown) => unknown {
+  const asArrays = loneValuesAsArrays(parameters);
+  const names = parameters.map(({ name }) => name);
+  const named = (raw: Record<string, unknown>) =>
+    Object.fromEntries(names.filter((name) => Object.hasOwn(raw, name)).map((n) => [n, raw[n]]));
+  return (raw) => {
+    const read = asArrays ? asArrays(raw) : raw;
+    if (others === 'dropped') {
+      return named((read ?? {}) as Record<string, unknown>);
+    }
+    return read ?? {};
+  };
+}
+
+/**
  * `ApiQueries()` and `ApiParams()`: an object schema's properties as the
  * operation's parameters, each with the components the object names.
  */
 export function objectParameters(where: 'query' | 'path', zodObject: ObjectSchemaLike, at: string) {
   const { parameters, components } = convertObject(zodObject, at);
   return applyDecorators(
-    ...apiParameters(where, parameters, (json) => documented(() => ({ json, components }))),
+    ...parameters.map((p) => {
+      const parameter = operationParameter(where, p);
+      return parameterDecorator(
+        parameter,
+        swaggerSchema(() => ({ json: parameter.schema, components })),
+      );
+    }),
   );
 }

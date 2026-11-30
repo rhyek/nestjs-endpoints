@@ -193,8 +193,8 @@ export function describeRouting(runtime: Runtime) {
     });
 
     // What someone does to add a part to an API, with the app running: a folder, an endpoint
-    // file in it, then a `router.ts` to give it a namespace. Each step is served, and is in
-    // the client the app generates when it starts.
+    // file in it, then a `router.ts` to give it a namespace, which the endpoint file then imports.
+    // Each step is served, and is in the client the app generates when it starts.
     describe(`a new endpoint folder, while it runs under ${runtime.watch.name}`, () => {
       let app: Started;
 
@@ -203,7 +203,7 @@ export function describeRouting(runtime: Runtime) {
         changeUntil(app, change, reached, 10_000);
 
       beforeAll(async () => {
-        // No endpoint folder at all, as in a project that has just added the package.
+        // Only the root router, as in a project that has just added the package.
         await project.endpoints();
         app = project.start(runtime.watch.args, { CODEGEN: 'true', ...watchIfNeeded });
       });
@@ -212,9 +212,9 @@ export function describeRouting(runtime: Runtime) {
         await app?.stop();
       });
 
-      test('starts with no endpoint folder: nothing to serve, and a client with no operations', async () => {
+      test('starts with no endpoint file: nothing to serve, and a client with no operations', async () => {
         await vi.waitFor(() => expect(app.served()).toEqual([]), WAIT);
-        expect(await project.generatedClient()).not.toMatch(/bindClient\(_ops\./);
+        expect(await project.generatedClient()).not.toMatch(/_bind\.client\(_ops\./);
       });
 
       test('serves an endpoint file added in a new endpoint folder, and has it in the client', async () => {
@@ -223,7 +223,7 @@ export function describeRouting(runtime: Runtime) {
           async () => {
             expect(app.served()).toEqual(['shop/e']);
             expect(await project.generatedClient()).toMatch(
-              /^\s+shopE: bindClient\(_ops\.shopE, _client\),$/m,
+              /^\s+shopE: _bind\.client\(_ops\.shopE, _query\),$/m,
             );
           },
         );
@@ -234,7 +234,7 @@ export function describeRouting(runtime: Runtime) {
           () => project.addRouter('shop'),
           async () => {
             expect(await project.generatedClient()).toMatch(
-              /^\s+shop: \{\n\s+e: bindClient\(_ops\.shopE, _client\),$/m,
+              /^\s+shop: \{\n(?:\s+\/?\*.*\n)*\s+e: _bind\.client\(_ops\.shopE, _query\),$/m,
             );
             expect(app.served()).toEqual(['shop/e']);
           },

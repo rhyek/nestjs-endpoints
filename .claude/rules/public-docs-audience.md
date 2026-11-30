@@ -48,7 +48,7 @@ old way still applies. History belongs in `CHANGELOG.md` and in commit messages.
 
 - No "now", "no longer", "used to", "previously", "renamed from", "instead of the old …".
 - No "since 3.0.0" or "as of this release" about the library's own versions. Requirements on
-  other software ("Node.js >= 24.22") are current and stay.
+  other software ("Node.js 24.22+ or 26.9+") are current and stay.
 - Don't deny an option or syntax that only existed in an earlier version.
 
 ## The changelog

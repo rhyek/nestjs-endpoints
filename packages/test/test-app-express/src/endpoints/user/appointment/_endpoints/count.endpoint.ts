@@ -1,11 +1,13 @@
 import { Inject } from '@nestjs/common';
-import { decorated, endpoint, z } from 'nestjs-endpoints';
+import { decorated } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from '../../../router';
 import {
   AppointmentRepositoryToken,
   IAppointmentRepository,
 } from '../appointment-repository.interface';
 
-export default endpoint.query({
+export default router.query({
   input: z.object({
     userId: z.coerce.number(),
   }),

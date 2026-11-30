@@ -83,7 +83,7 @@ const { frontmatter } = useData();
   padding-bottom: 24px;
 }
 
-/* A router's file, over its child's, over the endpoint's that both type. */
+/* A router's file, over its subrouter's, over the endpoint's that both type. */
 .home-context {
   display: grid;
   gap: 16px;

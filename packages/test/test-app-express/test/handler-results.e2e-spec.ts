@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
-import { endpoint, z } from 'nestjs-endpoints';
 import request from 'supertest';
+import { z } from 'zod';
+import api from './api';
 import { appWith } from './app-with';
 
 // What each kind of value a handler returns is sent as, on every adapter.
@@ -29,11 +30,11 @@ const results: Record<string, { handler: () => unknown; type: RegExp; text: stri
 @Module({
   controllers: [
     ...Object.entries(results).map(([name, { handler }]) =>
-      endpoint.query({ method: 'get', path: `results/${name}`, handler }),
+      api.query({ method: 'get', route: `results/${name}`, handler }),
     ),
-    endpoint.query({
+    api.query({
       method: 'get',
-      path: 'results/thenable-output',
+      route: 'results/thenable-output',
       output: z.object({ a: z.number() }),
       handler: () =>
         // eslint-disable-next-line unicorn/no-thenable -- the case under test

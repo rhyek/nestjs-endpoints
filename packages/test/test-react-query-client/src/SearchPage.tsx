@@ -4,7 +4,7 @@ import { useApiClient } from '../../test-app-express/generated/react-query-clien
 export function SearchPage() {
   const apiClient = useApiClient();
   const [page, setPage] = useState(1);
-  // `search` is an `endpoint.query()` that is a POST: it still gets the
+  // `search` is a `router.query()` that is a POST: it still gets the
   // query hook, with search params and a body in one request.
   const { data } = apiClient.useSearch(
     { query: { page }, body: { term: 'pizza' } },

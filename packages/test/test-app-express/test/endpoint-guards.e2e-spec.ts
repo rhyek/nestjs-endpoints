@@ -3,8 +3,8 @@ import request from 'supertest';
 import companyRouter from '../src/company/router';
 import { appWithLog } from './order-log';
 
-// The company tree: `company` is made with create(), `resources` with its child(), and
-// `clients` with that one's child(). Each router has a guard, an interceptor and middleware
+// The company tree: `company` is made with router(), `resources` with its subrouter(), and
+// `clients` with that one's subrouter(). Each router has a guard, an interceptor and middleware
 // that note in the log what they did.
 describe('guards and interceptors, of the routers of a tree and of an endpoint', () => {
   let app: INestApplication;
@@ -22,7 +22,7 @@ describe('guards and interceptors, of the routers of a tree and of an endpoint',
     return [...log];
   }
 
-  test("a child router's guards and interceptors run after its parent's, and an endpoint's after its routers'", async () => {
+  test("a subrouter's guards and interceptors run after its parent's, and an endpoint's after its routers'", async () => {
     expect(await call('/company/resources/clients/own', 200)).toEqual([
       'company middleware',
       'resources middleware',

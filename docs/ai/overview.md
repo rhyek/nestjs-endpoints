@@ -31,7 +31,7 @@ so it reads the page it needs, for the version you have. Commit them.
 - **They stay current.** Each install rewrites a file an older version wrote, unless you edited
   it. A file you edited, or wrote yourself, is left as it is.
 - **With pnpm, approve the package's build script.** pnpm runs a dependency's `postinstall`
-  only once it is allowed, in `pnpm-workspace.yaml`:
+  only once it is allowed, in [`pnpm-workspace.yaml`](https://pnpm.io/settings/build#allowbuilds):
 
   ```yaml
   allowBuilds:
@@ -39,19 +39,31 @@ so it reads the page it needs, for the version you have. Commit them.
   ```
 
   Set it to `false` to have none of the files.
-- **With bun, trust the package:** `"trustedDependencies": ["nestjs-endpoints"]` in your
+- **With bun, trust the package:** [`"trustedDependencies": ["nestjs-endpoints"]`](https://bun.com/docs/pm/lifecycle#trusteddependencies) in your
   `package.json`.
 - **To skip them** with npm or yarn, install with `NESTJS_ENDPOINTS_SKIP_AGENT_FILES=1`.
 - **Each API reads the docs of the version it installed**, found from its directory, in a
   monorepo too. Where they can't be found, the files point at
   [nestjs-endpoints.dev/llms.txt](https://nestjs-endpoints.dev/llms.txt).
-- **For agents that read `AGENTS.md`**, add the same lines to it:
+- **For agents that read [`AGENTS.md`](https://agents.md/)**, add the same lines to it:
 
   ```md
-  This repo's HTTP APIs are built with nestjs-endpoints. Before you
-  add, change, move or test an endpoint or a router, or generate or
-  call a client, read the `llms.txt` of the version the API
-  installed, from its directory:
+  This repo's HTTP APIs are built with nestjs-endpoints.
+
+  - An endpoint file imports the router of its folder, the
+    nearest `router.ts` at or above it, and default-exports
+    `router.query({...})` (a read) or `router.mutation({...})`
+    (a write).
+  - A router file in a folder under another router's imports
+    its parent, the nearest `router.ts` above its own folder,
+    and default-exports that router's `subrouter({...})`.
+  - The app's root is a `router({...})` in
+    `src/endpoints/router.ts`, which the app module imports and
+    gives to `NestjsEndpoints.forRoot({ router })`.
+
+  Before you add, change, move or test an endpoint or a router, or
+  generate or call a client, read the `llms.txt` of the version the
+  API installed, from its directory:
   `node -p "require.resolve('nestjs-endpoints/docs/llms.txt')"`.
   Then read the page it names for the task.
   ```

@@ -3,30 +3,44 @@
 // what tells its routers and endpoints in one state for the process, not in its own modules.
 
 import type { Type } from '@nestjs/common';
-import { type DiscoverableDecorator, DiscoveryService } from '@nestjs/core';
+import { type DiscoverableDecorator, DiscoveryService, type ModulesContainer } from '@nestjs/core';
 import type { RootOptions } from './app-root';
 import type { EndpointDescriptor } from './descriptors';
+import type { EndpointSetup } from './endpoint-setups';
 import type { DeclaredHooks } from './hook-scopes';
-import type { EndpointSetupFn } from './settings';
 
 /**
  * The version of what copies share: the keys of `SharedState`, and the shape of what each holds
- * (an `EndpointDescriptor`, the options an `EndpointSetupFn` takes, `RootOptions`). A copy
+ * (an `EndpointDescriptor`, the place an `EndpointSetup` takes, `RootOptions`). A copy
  * reads what another wrote, so a change to any of them that an older copy would misread takes a
  * new number: copies of two numbers then leave each other's routers and endpoints alone.
  * `shared-state.spec.ts` pins the shapes.
  */
-export const PROTOCOL = 1;
+export const PROTOCOL = 3;
 
 /** What a router's module carries for the router it is nested under. */
 export type RouterSubtree = {
   /** Every endpoint of the router and of the routers under it. */
   endpoints: Type[];
   /**
-   * The file of the router whose guards and interceptors it applies itself, with its own: its
-   * parent, for a router made with `child()`, or the router that lists it in `routers`.
+   * Whether the router found anything to serve: an endpoint or a router file in its folder, or a
+   * router its `externalRouters` lists.
    */
-  childOf?: string;
+  found: boolean;
+};
+
+/**
+ * The apps whose endpoints an OpenAPI document describes. A shared schema's name depends on every
+ * endpoint of the app that uses it, so an endpoint is documented with the schemas of its own app:
+ * the newest one that mounts it.
+ */
+export type SwaggerApps = {
+  /** The apps created in the process, oldest first. */
+  created: WeakRef<ModulesContainer>[];
+  /** The same apps, to tell one already in `created`. */
+  known: WeakSet<ModulesContainer>;
+  /** How many times an endpoint has been set up: one set up again has new schemas. */
+  setups: number;
 };
 
 export type SharedState = {
@@ -39,24 +53,32 @@ export type SharedState = {
   DeclaresHooks: DiscoverableDecorator<DeclaredHooks>;
   /** Marks a provider of the module `NestjsEndpoints.forRoot()` returns, with its options. */
   AppRoot: DiscoverableDecorator<RootOptions>;
-  /** Marks a provider of the module of a router no other router discovered. */
+  /** Marks a provider of the module of a router made with `router()` that no router lists. */
   TopLevelRouter: DiscoverableDecorator<undefined>;
+  /**
+   * The folder of each router that has loaded, by the class of its module: an app's routers are
+   * those whose module it has, whichever copy made them.
+   */
+  routerFolders: WeakMap<object, string>;
   /** The setup of each endpoint's class: having one is what tells an endpoint. */
-  setups: WeakMap<object, EndpointSetupFn>;
+  setups: WeakMap<object, EndpointSetup>;
   /**
    * The `description` of each router that has one, by its namespace chain joined with `/`: the
    * last one given for a namespace.
    */
   descriptions: Map<string, string>;
   /**
-   * The key, on what `create()`, `child()` and `forRoot()` return, that tells a router. Under
-   * it, a router made with `create()` or `child()` has what the router that lists it in
-   * `routers` calls: `file`, `listedBy()` and `placedUnder()`, which take that router's
-   * context, providers and layout. Their shapes are part of the protocol too.
+   * The key, on what `router()` and `subrouter()` return, that tells a router. Under it, a
+   * router has its `file` and its `parent`'s, which the router that finds its file reads, and
+   * what the router that lists it in `externalRouters` calls: `listedBy()` and `placedUnder()`,
+   * which take that router's context, providers and layout. Their shapes are part of the
+   * protocol too.
    */
   router: symbol;
   /** The key, on a router's module, of its `RouterSubtree`. */
   subtree: symbol;
+  /** The apps whose endpoints an OpenAPI document describes. */
+  swaggerApps: SwaggerApps;
 };
 
 /** Where the state is: the same symbol in every copy, as the registry gives it by name. */
@@ -68,10 +90,12 @@ state.MountedEndpoint ??= DiscoveryService.createDecorator();
 state.DeclaresHooks ??= DiscoveryService.createDecorator();
 state.AppRoot ??= DiscoveryService.createDecorator();
 state.TopLevelRouter ??= DiscoveryService.createDecorator();
+state.routerFolders ??= new WeakMap();
 state.setups ??= new WeakMap();
 state.descriptions ??= new Map();
 state.router ??= Symbol('nestjs-endpoints:router');
 state.subtree ??= Symbol('nestjs-endpoints:subtree');
+state.swaggerApps ??= { created: [], known: new WeakSet(), setups: 0 };
 
 /** What every copy of the package in the process shares, read once as this copy loads. */
 export const sharedState = state as SharedState;

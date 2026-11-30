@@ -1,5 +1,5 @@
-import router from './router.module';
+import router from './router';
 
-export default router.endpoint.query({
-  handler: ({ params, visits }) => ({ id: params.id, granted: visits.access.granted }),
+export default router.query({
+  handler: ({ path, visits }) => ({ id: path.id, granted: visits.access.granted }),
 });

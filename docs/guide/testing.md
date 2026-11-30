@@ -4,13 +4,16 @@ description: Test endpoints over HTTP, through the generated client, by invoking
 
 # Testing
 
-<Endpoint>Endpoints</Endpoint> are NestJS controllers, so they are tested with `@nestjs/testing`
-like the rest of a Nest app. You can test at four levels, from the whole app down to one handler.
+<Endpoint>Endpoints</Endpoint> are NestJS controllers, so they are tested with
+[`@nestjs/testing`](https://docs.nestjs.com/fundamentals/testing#testing-utilities) like the rest of
+a Nest app. You can test at four levels, from the whole app down to one handler.
 
 ## Vitest
 
-Add `nestjs-endpoints` to `server.deps.inline` in each of your Vitest configs. A new Nest project
-has two, `vitest.config.ts` and `vitest.config.e2e.ts`; in the first, as Nest writes it:
+Add `nestjs-endpoints` to
+[`server.deps.inline`](https://vitest.dev/config/server#server-deps-inline) in each of your Vitest
+configs. A new Nest project has two, `vitest.config.ts` and `vitest.config.e2e.ts`; in the first, as
+Nest writes it:
 
 ```ts
 // vitest.config.ts
@@ -32,7 +35,8 @@ loads your endpoint files, so they must go through Vite like the rest of your co
 
 ## Over HTTP
 
-Compile the app module and send requests with `supertest`:
+Compile the app module and send requests with
+[`supertest`](https://github.com/forwardemail/supertest):
 
 ```ts
 import { Test } from '@nestjs/testing';
@@ -72,14 +76,14 @@ or an endpoint lists it again.
 
 ## Through the generated client
 
-Calling the app through its [generated client](../clients/axios.md) tests the client and the
+Calling the app through its [generated client](../clients/calls.md) tests the client and the
 server together, with typed requests and responses. A test run does not
 [write the client](../clients/codegen.md#when-they-are-written), so commit it, or run
 `nestjs-endpoints generate` before the tests. The client needs a real listener, so listen on
 port `0` and read the URL back:
 
 ```ts
-import { createApiClient } from '../generated/axios-client.js';
+import { createApiClient } from '../generated/fetch-client.js';
 
 test('creates an order', async () => {
   const moduleRef = await Test.createTestingModule({
@@ -105,18 +109,20 @@ test('creates an order', async () => {
 ## Invoking an endpoint directly {#invoke}
 
 Every endpoint has an [`invoke()`](../reference/endpoint.md#invoke) method, which calls its
-handler without HTTP. It validates `params`, `query`, `input` and `output` as a request would,
+handler without HTTP. It validates `path`, `query`, `headers`, `input` and `output` as a request would,
 and runs nothing else: no middleware, guards, interceptors, pipes or exception filters, the
 routers' or the endpoint's own. Values from `injectOnRequest` come from a request, so they are
 `undefined`: test a handler that needs one over HTTP.
 
 Take an API whose `teams` folder has three levels of routers, each made with its parent's
-[`child()`](./what-flows-down.md):
+[`subrouter()`](./what-flows-down.md):
 
 ::: code-group
 
 ```ts [teams/router.ts]
-export default EndpointRouter.create({
+import rootRouter from '../router.js';
+
+export default rootRouter.subrouter({
   imports: [DbModule],
   context: { inject: { db: DbService } },
 });
@@ -125,15 +131,15 @@ export default EndpointRouter.create({
 ```ts [teams/$teamId/router.ts]
 import teamsRouter from '../router.js';
 
-export default teamsRouter.child({
-  context: { params: z.object({ teamId: z.uuid() }) },
+export default teamsRouter.subrouter({
+  context: { path: z.object({ teamId: z.uuid() }) },
 });
 ```
 
 ```ts [teams/$teamId/members/router.ts]
 import teamRouter from '../router.js';
 
-export default teamRouter.child({
+export default teamRouter.subrouter({
   providers: [Mailer],
   context: { inject: { mailer: Mailer } },
 });
@@ -141,18 +147,18 @@ export default teamRouter.child({
 
 :::
 
-And an endpoint under the grandchild:
+And an endpoint under the members router:
 
 ```ts
 // src/endpoints/teams/$teamId/members/invite.endpoint.ts
 import membersRouter from './router.js';
 
-export default membersRouter.endpoint.mutation({
+export default membersRouter.mutation({
   input: z.object({ email: z.email() }),
-  handler: async ({ params, input, db, mailer }) => {
+  handler: async ({ path, input, db, mailer }) => {
     const [member] = await db
       .insert(members)
-      .values({ teamId: params.teamId, email: input.email })
+      .values({ teamId: path.teamId, email: input.email })
       .returning();
     await mailer.sendInvite(input.email);
     return member;
@@ -160,9 +166,10 @@ export default membersRouter.endpoint.mutation({
 });
 ```
 
-Import the router of the endpoint's folder, the grandchild here, and nothing else. It brings
-what the routers above it give: the `teams` router's `DbModule` and `db`, and the `$teamId`
-router's `teamId`. Get the endpoint's instance from the app and invoke it:
+Import the router of the endpoint's folder, the members router here, and nothing else. It
+brings what the routers above it give, by the imports their files make: the `teams` router's
+`DbModule` and `db`, and the `$teamId` router's `teamId`. Get the endpoint's instance from the
+app and invoke it:
 
 ```ts
 import { Test } from '@nestjs/testing';
@@ -177,7 +184,7 @@ test('invites a member', async () => {
   await app.init();
 
   const member = await app.get(inviteEndpoint).invoke({
-    params: { teamId: '0b9e2c4a-6f1d-4e8b-9a3c-5d7f1e2b8c60' },
+    path: { teamId: '0b9e2c4a-6f1d-4e8b-9a3c-5d7f1e2b8c60' },
     input: { email: 'ada@example.com' },
   });
   expect(member).toMatchObject({ email: 'ada@example.com' });
@@ -187,9 +194,11 @@ test('invites a member', async () => {
 - **Only that router's folder is loaded**: its endpoints and the routers under it, and none of
   the endpoints of the routers above it. It answers HTTP requests too, at the URLs it has in the
   whole app, with the middleware, guards and interceptors of every router above it.
-- **A router made with [`EndpointRouter.create()`](./routers.md#nested-routers) inherits
-  nothing**, so a test of one gives it nothing from the routers above it either.
-- **Replace a provider** with NestJS's `.overrideProvider()`, as in any test.
+- **Keep the root router file lean.** Every test of a router under it imports it, with what it
+  imports: a module there that connects to a database connects in every one of them.
+- **Replace a provider** with NestJS's
+  [`.overrideProvider()`](https://docs.nestjs.com/fundamentals/testing#end-to-end-testing), as in
+  any test.
 
 ## Testing an endpoint in isolation {#isolation}
 
@@ -215,7 +224,7 @@ test('invites a member, and mails them', async () => {
   await app.init();
 
   await app.get(inviteEndpoint).invoke({
-    params: { teamId: '0b9e2c4a-6f1d-4e8b-9a3c-5d7f1e2b8c60' },
+    path: { teamId: '0b9e2c4a-6f1d-4e8b-9a3c-5d7f1e2b8c60' },
     input: { email: 'ada@example.com' },
   });
   expect(mailer.sendInvite).toHaveBeenCalledWith(
@@ -224,5 +233,5 @@ test('invites a member, and mails them', async () => {
 });
 ```
 
-The endpoint keeps the `params` of its routers, so `invoke()` still validates the `teamId` the
+The endpoint keeps the `path` of its routers, so `invoke()` still validates the `teamId` the
 `$teamId` router declares. A provider left out fails the test as the app starts, naming it.

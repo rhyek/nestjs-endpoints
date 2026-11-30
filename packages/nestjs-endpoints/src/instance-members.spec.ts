@@ -4,9 +4,9 @@ const owners = [
   {
     owner: 'endpoint',
     own: ['handler', 'invoke'],
-    at: 'endpoint.query() in /app/list.endpoint.ts',
+    at: 'query() in /app/list.endpoint.ts',
   },
-  { owner: 'router', own: ['configure'], at: 'EndpointRouter.create() in /app/router.ts' },
+  { owner: 'router', own: ['configure'], at: 'router() in /app/router.ts' },
 ] as const;
 
 describe.each(owners)('what a $owner declares for its instance', ({ owner, own, at }) => {

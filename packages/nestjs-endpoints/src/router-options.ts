@@ -1,21 +1,32 @@
-import type { DynamicModule, ModuleMetadata, Type } from '@nestjs/common';
+import type { DynamicModule, ModuleMetadata } from '@nestjs/common';
 import type { z } from 'zod';
+import { failure } from './failure';
 import type { InjectOnRequestMap, InjectProvidersMap } from './injections';
-import type { EndpointOwnMembers, InjectNaming } from './instance-members';
-import type { WithoutKeys } from './router-context';
+import {
+  ENDPOINT_OWN_MEMBERS,
+  type EndpointOwnMembers,
+  type InjectNaming,
+  memberItHas,
+} from './instance-members';
+import {
+  assertOneMapPerKey,
+  assertPlainPath,
+  type RouterContext,
+  type WithoutKeys,
+} from './router-context';
+import { NAMESPACE_NAME, notANamespaceName } from './router-layout';
 import type { Guard, Interceptor } from './router-lineage';
-import type { ListedEndpoint } from './router-loading';
 import type { RouterMiddlewareList } from './router-middleware';
 
 /**
- * What a router gives every endpoint built with its `endpoint`, and every router made with its
- * `child()`, under what those declare themselves: a key both declare is theirs. The router's
- * own instance has none of it.
+ * What a router gives every endpoint built with its `query()` and `mutation()`, and every router
+ * made with its `subrouter()`, under what those declare themselves: a key both declare is theirs.
+ * The router's own instance has none of it.
  */
 export type RouterContextOptions<
   RouterInject extends InjectProvidersMap,
   RouterInjectOnRequest extends InjectOnRequestMap,
-  RouterParams extends z.ZodObject | undefined,
+  RouterPath extends z.ZodObject | undefined,
 > = {
   /**
    * Providers to inject into each of those endpoints, as the endpoint
@@ -40,75 +51,48 @@ export type RouterContextOptions<
    *
    * @example
    *   // src/endpoints/clinics/$clinicId/router.ts
-   *   context: { params: z.object({ clinicId: z.uuid() }) }
+   *   context: { path: z.object({ clinicId: z.uuid() }) }
    */
-  params?: RouterParams;
+  path?: RouterPath;
 };
 
-/** A router as another lists it in `routers`: itself, or as its `register()` returns it. */
+/** A router as another lists it in `externalRouters`: itself, or as its `register()` returns it. */
 export type ListedRouter = Promise<DynamicModule> | RegisteredRouter;
 
 /** A router with the base path the router that lists it gives it, in place of its own. */
-export type RegisteredRouter = { router: Promise<DynamicModule>; basePath?: string };
+export type RegisteredRouter = { router: Promise<DynamicModule>; baseRoute?: string };
 
 /** The keys of a router's `context`. */
-export const CONTEXT_KEYS = ['params', 'inject', 'injectOnRequest'] as const;
+export const CONTEXT_KEYS = ['path', 'inject', 'injectOnRequest'] as const;
 
 /**
- * What a router is configured with, of what `create()`, `child()` and `forRoot()` take: the
- * rest is its `this` (`EndpointRouterOptions`).
+ * What a router is configured with, of what `router()` and `subrouter()` take: the rest is its
+ * `this` (`EndpointRouterOptions`).
  */
 export type RouterOptions<
   RouterInject extends InjectProvidersMap,
   RouterInjectOnRequest extends InjectOnRequestMap,
-  RouterParams extends z.ZodObject | undefined,
+  RouterPath extends z.ZodObject | undefined,
 > = {
   /**
-   * Directory (or directories) this router loads endpoints from. Relative
-   * paths are resolved against the calling file's directory; absolute
-   * paths are used as-is.
+   * The path every URL of this router is under.
    *
-   * Each entry is scanned recursively. Any directory encountered that
-   * contains a `router.ts` file is auto-discovered as a nested
-   * router (regardless of depth) — the parent imports it and does not
-   * scan inside it. Directories without a `router.ts` are scanned
-   * for `*.endpoint.ts` files (non-`_`-prefixed subfolders contribute
-   * to the inferred URL path).
-   *
-   * @example
-   *   rootDirectory: './endpoints'             // single scan root
-   *   rootDirectory: ['endpoints', 'admin']  // each entry scanned independently
-   *
-   * @default The directory of the calling file.
+   * When omitted, a router made with `router()` is at `/`, or where the router that lists it in
+   * `externalRouters` puts it, and a subrouter is at its parent's base path joined with its
+   * folder's path from its parent's folder (`$teamId` → `:teamId`).
    */
-  rootDirectory?: string | string[];
-  /**
-   * The base path to prepend to every endpoint owned by this router.
-   *
-   * When omitted, `basePath` is inferred:
-   *
-   * - **Top-level `router.ts`**: the folder containing the file
-   *   (e.g. `src/auth/router.ts` → `basePath: 'auth'`).
-   * - **Nested**: the parent's effective `basePath` joined with the
-   *   child's folder relative to its matching parent root — or, if the
-   *   child doesn't sit inside one of the parent's `rootDirectories`,
-   *   relative to the parent module file's own folder.
-   * - **Other callsites** (e.g. `app.module.ts`, or any file not named
-   *   `router.ts`): no folder inference; defaults to `'/'`.
-   *
-   * Pass `''` or `'/'` to opt out of inference and mount at the root.
-   */
-  basePath?: string;
+  baseRoute?: string;
   /**
    * Opt-in namespace segment for the generated SDK's nested `api`
-   * object. Does not affect URL routing. Behaves like `basePath` for
+   * object. Does not affect URL routing. Behaves like `baseRoute` for
    * the SDK shape:
    *
    * - `false` / omitted: this router contributes nothing to the
    *   namespace chain. Endpoints inherit the parent's chain (if any).
-   * - `true`: the segment is inferred from this router's folder name
-   *   (same rule as `basePath`: only when the callsite is a
-   *   `router.ts` file).
+   * - `true`: on a router made with `router()`, the last segment of its
+   *   `baseRoute` (or of the one the router that lists it gives it), or
+   *   `root` at `/`; on a subrouter, the last segment of its `baseRoute`,
+   *   or else the name of the folder of its router file.
    * - `string`: use this exact value as the segment.
    *
    * Operations receive the full chain as the OpenAPI `x-namespace`
@@ -122,70 +106,53 @@ export type RouterOptions<
    */
   description?: string;
   /**
-   * Routers nested under this one that it does not find in its folders, as those a library
-   * of a monorepo exports: each a router, or `router.register({ basePath })` to place it.
-   * Each is under this router's base path and in its namespace, and has what this router
-   * gives a router made with its `child()`: its `context`, `providers` and `imports`, and
-   * its middleware, guards and interceptors.
+   * Routers from other packages, such as a library of your monorepo: each a router, or
+   * `router.register({ baseRoute })` to place it. Each is under this router's base path and in
+   * its namespace, with what a subrouter of this router has.
+   *
+   * Not for routers of this package: a router file of this package imports its parent and is
+   * made with its `subrouter()`.
    */
-  routers?: ListedRouter[];
+  externalRouters?: ListedRouter[];
   /**
    * Modules whose exports this router's endpoints and providers can
-   * inject, and those of every router made with its `child()`.
+   * inject, and those of every router made with its `subrouter()`.
    */
   imports?: ModuleMetadata['imports'];
   /**
    * Providers for this router's endpoints, and for those of every router
-   * made with its `child()`, as the same instances. A child that lists
-   * one again has an instance of its own.
+   * made with its `subrouter()`, as the same instances. A subrouter that
+   * lists one again has an instance of its own.
    */
   providers?: ModuleMetadata['providers'];
   /**
-   * Endpoints to register manually. Behaves similarly to the `controllers`
-   * key on NestJS modules. The router's `basePath` is prepended to each
-   * endpoint's path.
-   *
-   * A callback is called when the router runs, after its module has
-   * finished evaluating, so the endpoints it imports can be built with
-   * this router's `endpoint`. An `import()` lists every endpoint the
-   * module exports:
-   *
-   * @example
-   *   endpoints: () => [
-   *     import('./list.endpoint.js'),
-   *     import('./find.endpoint.js'),
-   *   ]
-   */
-  // No `this`: it is called on nothing, and not on the router's instance.
-  endpoints?: Type[] | ((this: void) => ListedEndpoint[]);
-  /**
-   * Middleware for this router's `basePath` and every URL under it: its
+   * Middleware for this router's `baseRoute` and every URL under it: its
    * endpoints, and those of the routers nested under it. The last entry
    * may be an options object, e.g. `{ exclude: ['list'] }`, where each
-   * path is resolved against the router's `basePath`.
+   * path is resolved against the router's `baseRoute`.
    */
   middleware?: RouterMiddlewareList;
   /**
-   * Interceptors to apply (controller-scoped) to each endpoint owned by
-   * this router, including endpoints from nested router modules.
+   * Interceptors to apply (controller-scoped) to each endpoint of this
+   * router and of the routers under it.
    */
   interceptors?: Interceptor[];
   /**
-   * Guards to apply (controller-scoped) to each endpoint owned by this
-   * router, including endpoints from nested router modules.
+   * Guards to apply (controller-scoped) to each endpoint of this router
+   * and of the routers under it.
    */
   guards?: Guard[];
   /**
    * What the router gives its endpoints and the routers under it:
-   * `params`, `inject` and `injectOnRequest`.
+   * `path`, `inject` and `injectOnRequest`.
    *
    * @example
    *   context: {
-   *     params: z.object({ clinicId: z.uuid() }),
+   *     path: z.object({ clinicId: z.uuid() }),
    *     inject: { clinics: ClinicsService },
    *   }
    */
-  context?: RouterContextOptions<RouterInject, RouterInjectOnRequest, RouterParams>;
+  context?: RouterContextOptions<RouterInject, RouterInjectOnRequest, RouterPath>;
 };
 
 /**
@@ -198,3 +165,59 @@ export type DescribesNamespace =
       namespace?: undefined;
       description?: '`description` documents a namespace: set `namespace` on this router';
     };
+
+/**
+ * What a router's own options give its endpoints, its `context`, with the options checked. `at`
+ * names the call that made the router, for the errors.
+ */
+export function ownContext(
+  at: string,
+  options: RouterOptions<any, any, any> | undefined,
+): RouterContext {
+  const given: unknown = options?.context;
+  const keys = new Intl.ListFormat('en').format(CONTEXT_KEYS.map((key) => `\`${key}\``));
+  if (
+    given !== undefined &&
+    (typeof given !== 'object' || given === null || Array.isArray(given))
+  ) {
+    throw failure(`${at}: \`context\` must be an object of ${keys}.`);
+  }
+  const notContext = Object.keys(given ?? {}).find(
+    (key) => !(CONTEXT_KEYS as readonly string[]).includes(key),
+  );
+  if (notContext !== undefined) {
+    throw failure(`${at}: \`context.${notContext}\` is not a key of a context: it takes ${keys}.`);
+  }
+  const { inject, injectOnRequest, path } = (given ?? {}) as RouterContext;
+  const context = { inject, injectOnRequest, path };
+  if ((options as { exports?: unknown } | undefined)?.exports !== undefined) {
+    throw failure(
+      `${at}: \`exports\` is not a router option. What a router provides is for it and the ` +
+        'routers under it. To share a provider with another module, provide it in a module, ' +
+        'and import that module in both.',
+    );
+  }
+  const { namespace, description } = options ?? {};
+  if (typeof namespace === 'string' && !NAMESPACE_NAME.test(namespace)) {
+    throw failure(`${at}: \`namespace\`, ${notANamespaceName(namespace)}`);
+  }
+  if (description !== undefined && !namespace) {
+    throw failure(
+      `${at}: \`description\` documents a namespace, and this router has none. Set ` +
+        '`namespace` on it, or remove `description`.',
+    );
+  }
+  // On each endpoint's `this`; what the router injects into its own is checked with its members.
+  for (const key of Object.keys(inject ?? {})) {
+    const reason = memberItHas(key, ENDPOINT_OWN_MEMBERS, 'each endpoint');
+    if (reason) {
+      throw failure(
+        `${at}: \`context.inject\` declares \`${key}\`, ${reason}: \`this\` has one member of ` +
+          'each name.',
+      );
+    }
+  }
+  assertOneMapPerKey(context, at, 'context.');
+  assertPlainPath(path, at, '', 'context.path');
+  return context;
+}

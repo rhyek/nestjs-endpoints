@@ -1,8 +1,9 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { RecipesRepository } from '../repository.service';
+import router from '../router';
 
-export default endpoint.mutation({
-  params: z.object({
+export default router.mutation({
+  path: z.object({
     recipeId: z.coerce.number(),
   }),
   input: z.object({
@@ -15,8 +16,8 @@ export default endpoint.mutation({
   inject: {
     recipesRepository: RecipesRepository,
   },
-  handler: ({ params, input, recipesRepository }) => {
-    const recipe = recipesRepository.find(params.recipeId);
+  handler: ({ path, input, recipesRepository }) => {
+    const recipe = recipesRepository.find(path.recipeId);
     const missing = recipe.ingredients.filter((i) => !input.available.includes(i));
     return { missing, ok: missing.length === 0 };
   },

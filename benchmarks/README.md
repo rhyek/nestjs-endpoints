@@ -23,8 +23,8 @@ high, and its noise floor (below) shows how quiet the machine was.
 
 | | `nestjs-endpoints-app` | `nestjs-app` |
 | --- | --- | --- |
-| Routing | `endpoint.query()` / `endpoint.mutation()`, file-based | `@Controller()` classes |
-| Input | `params`, `query`, `input` schemas | `@Param({ schema })`, `@Query({ schema })`, `@Body({ schema })` with the global `StandardSchemaValidationPipe` |
+| Routing | `router.query()` / `router.mutation()`, file-based | `@Controller()` classes |
+| Input | `path`, `query`, `input` schemas | `@Param({ schema })`, `@Query({ schema })`, `@Body({ schema })` with the global `StandardSchemaValidationPipe` |
 | Output | `output` schema | `StandardSchemaSerializerInterceptor` on the controller, `@SerializeOptions({ schema })` per handler |
 
 Both run on `@nestjs/platform-node`, compiled with tsdown and started with
@@ -77,8 +77,9 @@ Run `node benchmarks/scripts/parity.ts` alone to check the apps after changing e
 `run.ts` also takes `--rounds`, `--duration`, `--warmup`, `--connections`, `--latency-rounds`,
 `--skip-build`, and `--scenario <id>` (repeatable).
 
-The apps listen on 22500 (`nestjs-endpoints-app`) and 22501 (`nestjs-app`), set in `ports.ts`. In a
-worktree they move into its own block of ports, as every port of the repository does (`../ports.ts`).
+The apps listen on 22500 (`nestjs-endpoints-app`) and 22501 (`nestjs-app`), set in the repository's
+table of its ports (`../ports.ts`). In a worktree they move into its own block of ports, as every
+port of the repository does.
 
 ## The breakdown
 

@@ -6,7 +6,9 @@ import { collectDescriptors, filterDescriptors } from '../descriptors';
 import { readOwnVersion } from '../package-json';
 import { isWithin } from '../path-within';
 import { stripExtension } from '../routing-files';
-import { mergeSharedSchemas, reachableSchemas, rootsOf } from '../shared-schemas';
+import { mergeSharedSchemas } from '../shared-schemas';
+import { checkClientSchemas } from './check-schemas';
+import { clientDocument } from './document';
 import { clientHash, printedTagDescriptions, readClientHash } from './hash';
 // Types only: Kubb and the generators load when a client is generated.
 import type { ReactQueryPluginOptions } from './kubb/generate';
@@ -28,12 +30,18 @@ export type ClientOptions = {
       type: 'axios';
     }
   | {
+      type: 'fetch';
+    }
+  | {
       type: 'react-query';
       /**
-       * Forwarded to the underlying `@kubb/plugin-react-query` generator —
-       * customise query/mutation/suspense/infinite generation, query keys,
-       * etc. The `client` option (HTTP-client wiring) is managed by
-       * nestjs-endpoints and is omitted from this type.
+       * Passed to `@kubb/plugin-react-query`: its query and mutation options,
+       * query and mutation keys, and the like. `client`, `hooks`, `output` and
+       * `group` are set by nestjs-endpoints, and left out of this type.
+       * `suspense` and `infinite` add `use<Operation>Suspense` and
+       * `use<Operation>Infinite` hooks to the generated folder, which the
+       * client doesn't expose: give TanStack Query's own `useSuspenseQuery`
+       * an operation's `queryOptions(request)` instead.
        */
       options?: ReactQueryPluginOptions;
     }
@@ -79,10 +87,10 @@ function assertGenerable(clients: readonly ClientOptions[], by: string): void {
     const { outputFile, namespaces } = client;
     // Read as a string: comparing the union narrows the client to nothing.
     const type: string = client.type;
-    if (type !== 'axios' && type !== 'react-query') {
+    if (type !== 'axios' && type !== 'fetch' && type !== 'react-query') {
       throw new Error(
         `${by}: the client "${outputFile}" has the type ${inspect(type)}; a client's type is ` +
-          `"axios" or "react-query".`,
+          `"axios", "fetch" or "react-query".`,
       );
     }
     if (namespaces !== undefined && namespaces.length === 0) {
@@ -139,8 +147,11 @@ export async function generateClients(
   { force = false, by }: { force?: boolean; by: string },
 ): Promise<ClientOptions[]> {
   assertGenerable(clients, by);
-
-  const version = readOwnVersion();
+  if (clients.length === 0) {
+    return [];
+  }
+  // The library's version pins every Kubb package it generates with.
+  const versions = { 'nestjs-endpoints': readOwnVersion() };
 
   // Shared schemas are named from every endpoint of the app, so a schema has
   // the same name in every client, whatever its namespaces.
@@ -155,20 +166,26 @@ export async function generateClients(
 
   const written = await Promise.all(
     clients.map(async (client) => {
+      const failure = (err: unknown) =>
+        new Error(
+          `${by}: failed to generate the ${client.type} client ` +
+            `"${client.outputFile}": ${buildFailure(err)}`,
+          { cause: err },
+        );
+      // The client's endpoints, and the OpenAPI document of them it is generated from.
       const clientDescriptors = filterDescriptors(descriptors, client.namespaces);
+      const document = clientDocument(clientDescriptors, shared);
+      const tagDescriptions = printedTagDescriptions(clientDescriptors);
       const hash = clientHash({
+        document,
         descriptors: clientDescriptors,
-        shared: reachableSchemas(
-          clientDescriptors.flatMap((d) => rootsOf(d, shared.renamed)),
-          shared,
-        ),
-        tagDescriptions: printedTagDescriptions(clientDescriptors),
+        tagDescriptions,
         client: {
           type: client.type,
           namespaces: client.namespaces,
           options: client.type === 'react-query' ? client.options : undefined,
         },
-        version,
+        versions,
       });
       // A missing wrapper (no hash to read) or output directory regenerates
       // the client, so a partially deleted tree heals even when nothing else
@@ -181,11 +198,14 @@ export async function generateClients(
         return false;
       }
       try {
-        const { generateAxiosClient, generateReactQueryClient } = await import('./kubb/generate');
-        if (client.type === 'axios') {
-          await generateAxiosClient({
+        checkClientSchemas(document, clientDescriptors);
+        const { generateClient, generateReactQueryClient } = await import('./kubb/generate');
+        if (client.type === 'axios' || client.type === 'fetch') {
+          await generateClient({
+            transport: client.type,
             descriptors: clientDescriptors,
-            shared,
+            document,
+            tagDescriptions,
             outputFile: client.outputFile,
             hash,
           });
@@ -193,6 +213,8 @@ export async function generateClients(
           await generateReactQueryClient({
             descriptors: clientDescriptors,
             shared,
+            document,
+            tagDescriptions,
             outputFile: client.outputFile,
             options: client.options,
             hash,
@@ -203,11 +225,7 @@ export async function generateClients(
         // reports the error. Removing it makes the next run regenerate the
         // client and report the error again.
         await fs.rm(client.outputFile, { force: true });
-        throw new Error(
-          `${by}: failed to generate the ${client.type} client ` +
-            `"${client.outputFile}": ${buildFailure(err)}`,
-          { cause: err },
-        );
+        throw failure(err);
       }
       return true;
     }),

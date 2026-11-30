@@ -1,5 +1,5 @@
-import { EndpointRouter } from '../../../../../../src/endpoint-router';
 import { hooks, InnerGuard } from '../../log';
+import outer from '../router';
 
-// Made with `create()` under a router made with `create()`.
-export default EndpointRouter.create({ guards: [InnerGuard], ...hooks('inner') });
+// A subrouter of a subrouter.
+export default outer.subrouter({ guards: [InnerGuard], ...hooks('inner') });

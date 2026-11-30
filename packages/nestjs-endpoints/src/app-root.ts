@@ -2,6 +2,7 @@ import type { Provider, Type } from '@nestjs/common';
 import { DiscoveryService, ModulesContainer } from '@nestjs/core';
 import type { ClientsOption } from './codegen/clients';
 import { clientsOnStart } from './codegen/on-start';
+import { failure } from './failure';
 import { sharedState } from './shared-state';
 import { watchRoutingFiles } from './watch';
 
@@ -21,37 +22,46 @@ function marked(mark: ClassDecorator): Type {
   return Marked;
 }
 
+/** A router's folder, to watch, and its file, which the watch keeps its own file near. */
+export type Watched = { directory: string; near: string };
+
+/** The provider that checks, as the app instantiates it, that the app has one root. */
+const oneRoot: Provider = {
+  provide: Symbol('nestjs-endpoints:one-root'),
+  inject: [ModulesContainer],
+  useFactory: (modules: ModulesContainer) => {
+    rootOf(modules);
+  },
+};
+
 /**
- * The providers of the app's root (`root` given), or of a top-level router: a router no other
- * router discovered. As the app instantiates them, they check that it has one root, and they
- * watch the router's folders, `watched`, when the root asks for it. Those of the root also
- * write its clients as the app starts, when it declares some and asks for that.
+ * The providers of the app's root, `NestjsEndpoints.forRoot()`, with its options: as the app
+ * instantiates them, they check that it has one root, and write its clients as the app starts,
+ * when it declares some and asks for that.
  */
-export function topLevelProviders(
-  root: RootOptions | undefined,
-  watched?: { directories: string[]; near: string },
-): Provider[] {
+export function rootProviders(root: RootOptions): Provider[] {
   return [
-    marked(root ? AppRoot(root) : TopLevelRouter()),
-    {
-      // Whether it has folders to watch or none: an app with two roots fails here.
-      provide: Symbol('nestjs-endpoints:one-root'),
-      inject: [ModulesContainer],
-      useFactory: (modules: ModulesContainer) => {
-        rootOf(modules);
-      },
-    },
-    ...(watched ? [watching(watched)] : []),
-    ...(root?.clients && root.generateClientsOnStart ? [clientsOnStart(root.clients)] : []),
+    marked(AppRoot(root)),
+    oneRoot,
+    ...(root.clients && root.generateClientsOnStart ? [clientsOnStart(root.clients)] : []),
   ];
 }
 
 /**
- * A provider of a router whose folders no other router's are over: a top-level router, or one
- * another lists in `routers`, as a library's. As the app instantiates it, it watches those
- * folders, when the app's root asks for it.
+ * The providers of a top-level router: one made with `router()` that no router lists, the root of
+ * an app that has no `forRoot()`. As the app instantiates them, they check that it has one root,
+ * and watch the router's folder, when the root asks for it.
  */
-export function watching(watched: { directories: string[]; near: string }): Provider {
+export function topLevelRouterProviders(watched: Watched): Provider[] {
+  return [marked(TopLevelRouter()), oneRoot, watching(watched)];
+}
+
+/**
+ * A provider of a router whose folder no other router's is over: a top-level router, or one
+ * another lists in `externalRouters`, as a library's. As the app instantiates it, it watches that
+ * folder, when the app's root asks for it.
+ */
+export function watching(watched: Watched): Provider {
   return {
     provide: Symbol('nestjs-endpoints:watching'),
     inject: [ModulesContainer],
@@ -74,14 +84,14 @@ export function rootOf(modules: ModulesContainer): RootOptions | undefined {
     .getProviders({ metadataKey: AppRoot.KEY })
     .map((wrapper) => discovery.getMetadataByDecorator(AppRoot, wrapper));
   if (roots.length > 1) {
-    throw new Error(
-      'nestjs-endpoints: NestjsEndpoints.forRoot() is called more than once. An app calls it once, in its root module.',
+    throw failure(
+      'NestjsEndpoints.forRoot() is called more than once. An app calls it once, in its root module.',
     );
   }
   const routers = discovery.getProviders({ metadataKey: TopLevelRouter.KEY }).length;
   if (roots.length === 0 && routers > 1) {
-    throw new Error(
-      `nestjs-endpoints: this app has ${routers} routers and no root. Add NestjsEndpoints.forRoot({ router: { … } }) to its root module; further routers stay as EndpointRouter.create().`,
+    throw failure(
+      `this app has ${routers} routers made with router() and no root. Add NestjsEndpoints.forRoot() to its root module, with the app's root router if it has one: NestjsEndpoints.forRoot({ router }).`,
     );
   }
   return roots[0];

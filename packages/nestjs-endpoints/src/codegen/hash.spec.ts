@@ -9,11 +9,11 @@ function descriptor(name: Record<string, unknown> = { type: 'string' }): Endpoin
     operationId: 'UserCreate',
     kind: 'mutation',
     method: 'post',
-    path: '/user/create',
+    url: '/user/create',
     pathParams: [],
     namespaceChain: ['user'],
-    tags: ['user'],
-    summary: '',
+    tags: [],
+    status: 200,
     input: {
       json: { $ref: '#/components/schemas/UserCreateInput' },
       components: {
@@ -24,32 +24,28 @@ function descriptor(name: Record<string, unknown> = { type: 'string' }): Endpoin
         },
       },
     },
-    outputs: [
-      {
-        status: 200,
-        schema: {
-          json: { $ref: '#/components/schemas/User' },
-          components: {},
-        },
-      },
-    ],
+    output: {
+      json: { $ref: '#/components/schemas/User' },
+      components: {},
+    },
   };
 }
 
-const shared = {
-  User: {
-    type: 'object',
-    properties: { id: { type: 'number' } },
-    required: ['id'],
-  },
-};
+const versions = { 'nestjs-endpoints': '1.0.0' };
+
+/** A client's own document, as far as the hash reads one: anything in it. */
+const document = (user: Record<string, unknown> = { id: { type: 'number' } }) => ({
+  openapi: '3.1.1',
+  paths: { '/user/create': { post: { operationId: 'UserCreate', responses: { '200': {} } } } },
+  components: { schemas: { User: { type: 'object', properties: user, required: ['id'] } } },
+});
 
 function hashOf(overrides: Partial<Parameters<typeof clientHash>[0]> = {}): string {
   return clientHash({
+    document: document(),
     descriptors: [descriptor()],
-    shared,
     client: { type: 'axios' },
-    version: '1.0.0',
+    versions,
     ...overrides,
   });
 }
@@ -60,12 +56,14 @@ test('stable across runs', () => {
   // Key order is not part of the hash.
   expect(
     hashOf({
-      shared: {
-        User: {
-          required: ['id'],
-          properties: { id: { type: 'number' } },
-          type: 'object',
+      document: {
+        components: {
+          schemas: {
+            User: { required: ['id'], properties: { id: { type: 'number' } }, type: 'object' },
+          },
         },
+        paths: document().paths,
+        openapi: '3.1.1',
       },
     }),
   ).toBe(hashOf());
@@ -73,17 +71,14 @@ test('stable across runs', () => {
 
 test('changes with a schema', () => {
   expect(hashOf({ descriptors: [descriptor({ type: 'number' })] })).not.toBe(hashOf());
-  expect(
-    hashOf({
-      shared: {
-        User: {
-          type: 'object',
-          properties: { id: { type: 'string' } },
-          required: ['id'],
-        },
-      },
-    }),
-  ).not.toBe(hashOf());
+  expect(hashOf({ document: document({ id: { type: 'string' } }) })).not.toBe(hashOf());
+});
+
+test("changes with an endpoint's description", () => {
+  const described = (description: string) =>
+    hashOf({ descriptors: [{ ...descriptor(), description }] });
+  expect(described('One')).toBe(described('One'));
+  expect(described('One')).not.toBe(described('Two'));
 });
 
 test('changes with the kind alone', () => {
@@ -119,6 +114,17 @@ test('changes with namespaces or options', () => {
   expect(withQueryKey(() => ['a'])).not.toBe(withQueryKey(() => ['b']));
 });
 
+test("changes with a function's body or a regular expression's pattern in the options", () => {
+  const withOptions = (options: unknown) => hashOf({ client: { type: 'react-query', options } });
+  const keyed = (queryKey: unknown) => withOptions({ queryKey });
+  expect(keyed(() => ['a'])).toBe(keyed(() => ['a']));
+  expect(keyed(() => ['a'])).not.toBe(keyed(() => ['b']));
+  const included = (pattern: RegExp) => withOptions({ include: [{ type: 'path', pattern }] });
+  expect(included(/^\/a/)).toBe(included(/^\/a/));
+  expect(included(/^\/a/)).not.toBe(included(/^\/b/));
+  expect(included(/^\/a/)).not.toBe(included(/^\/a/i));
+});
+
 test('changes with the namespace descriptions the wrapper prints', () => {
   const hashWith = (descriptions: Record<string, string>) =>
     hashOf({
@@ -148,8 +154,14 @@ test('printedTagDescriptions takes every prefix of the client chains', () => {
   ).toEqual({ shop: 'Shop', 'shop/recipes': 'Recipes' });
 });
 
-test('changes with the version', () => {
-  expect(hashOf({ version: '1.0.1' })).not.toBe(hashOf());
+test("changes with anything in the client's document", () => {
+  const withResponse = document();
+  Object.assign(withResponse.paths['/user/create'].post.responses, { '401': {} });
+  expect(hashOf({ document: withResponse })).not.toBe(hashOf());
+});
+
+test.each(Object.keys(versions))('changes with the version of %s', (name) => {
+  expect(hashOf({ versions: { ...versions, [name]: '99.0.0' } })).not.toBe(hashOf());
 });
 
 test('readClientHash reads the header', async () => {

@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, renderHook } from '@testing-library/react';
-import Axios from 'axios';
 import React, { useMemo } from 'react';
 import {
   ApiClientProvider,
@@ -21,18 +20,19 @@ function withProviders(apiClient: ApiClient) {
 }
 
 describe('useApiClient()', () => {
-  test('returns the namespaced shape with `.axios` exposed and hooks alongside axios methods', () => {
-    const underlying = Axios.create({ baseURL: 'http://localhost:9999' });
-    const apiClient = createApiClient(underlying);
+  test('returns the namespaced shape with `interceptors` and hooks alongside request functions', () => {
+    const apiClient = createApiClient({ baseURL: 'http://localhost:9999' });
 
     const { result } = renderHook(() => useApiClient(), {
       wrapper: withProviders(apiClient),
     });
 
     const client = result.current;
-    // `.axios` is the exact axios instance wired into the wrapper.
-    expect(client.axios).toBe(underlying);
-    // Namespaced buckets carry both axios methods and react-query hooks.
+    // The interceptors of the Kubb client the provider was given, and no axios: it sends
+    // through fetch.
+    expect(client.interceptors).toBe(apiClient.interceptors);
+    expect('axios' in client).toBe(false);
+    // Namespaced buckets carry both request functions and react-query hooks.
     expect(typeof client.shop.recipes.create).toBe('function');
     expect(typeof client.shop.recipes.useCreate).toBe('function');
     expect(typeof client.shop.cart.add).toBe('function');

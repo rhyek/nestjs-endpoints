@@ -1,8 +1,9 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { AuthService } from '../../auth/auth.service';
+import router from '../router';
 import { UserService } from './user.service';
 
-export default endpoint.mutation({
+export default router.mutation({
   input: z.object({
     name: z.string(),
     email: z.string().email(),

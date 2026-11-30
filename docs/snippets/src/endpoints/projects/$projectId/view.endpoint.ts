@@ -1,7 +1,7 @@
-import { z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import router from './router.js';
 
-export default router.endpoint.query({
+export default router.query({
   output: z.object({ id: z.string(), name: z.string() }),
-  handler: ({ params, projects, user }) => projects.find(params.projectId, user.id),
+  handler: ({ path, projects, user }) => projects.find(path.projectId, user.id),
 });

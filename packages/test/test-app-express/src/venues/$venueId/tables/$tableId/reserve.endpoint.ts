@@ -1,11 +1,11 @@
-import { z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import router from '../router';
 import { SeatingNotifier } from '../seating';
 
 // An endpoint of a grandchild router with properties, methods and a lifecycle hook. It reads
 // `venueId` and `tableId` from two routers, `this.venues` from the router two levels up, and
 // injects a provider of a module its own router imports.
-export default router.endpoint.mutation({
+export default router.mutation({
   inject: { seating: SeatingNotifier },
   input: z.object({ guest: z.string() }),
   output: z.object({
@@ -30,12 +30,12 @@ export default router.endpoint.mutation({
       this.ready = true;
     },
   },
-  handler({ params, input }) {
-    const guests = this.seat(params.tableId, input.guest);
-    this.seating.notify(params.tableId, input.guest);
+  handler({ path, input }) {
+    const guests = this.seat(path.tableId, input.guest);
+    this.seating.notify(path.tableId, input.guest);
     return {
-      venue: this.venues.nameOf(params.venueId),
-      tableId: params.tableId,
+      venue: this.venues.nameOf(path.venueId),
+      tableId: path.tableId,
       guests,
       ready: this.ready,
     };

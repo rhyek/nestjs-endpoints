@@ -10,13 +10,15 @@ requests, split its work into methods, and run code as the app starts and stops,
 
 ```ts twoslash
 // @filename: src/endpoints/products/$productId.price.sample.ts
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { DbService } from '../../db/db.service.js';
 import { products } from '../../db/schema.js';
 // ---cut---
 // src/endpoints/products/$productId.price.endpoint.ts
-export default endpoint.query({
-  params: z.object({ productId: z.string() }),
+import router from '../router.js';
+
+export default router.query({
+  path: z.object({ productId: z.string() }),
   output: z.object({ price: z.number().nullable() }),
   inject: { db: DbService },
   properties: () => ({ prices: new Map<string, number>() }),
@@ -33,8 +35,8 @@ export default endpoint.query({
       await this.load();
     },
   },
-  handler({ params }) {
-    return { price: this.prices.get(params.productId) ?? null };
+  handler({ path }) {
+    return { price: this.prices.get(path.productId) ?? null };
   },
 });
 ```
@@ -71,15 +73,15 @@ called as a controller's are:
 
 | Hook | Called |
 | --- | --- |
-| `onModuleInit` | Once the endpoint's module has its dependencies. |
-| `onApplicationBootstrap` | Once every module has started. |
-| `onModuleDestroy` | When the app is told to stop. |
-| `beforeApplicationShutdown` | Before connections close. |
-| `onApplicationShutdown` | After connections close. |
+| [`onModuleInit`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | Once the endpoint's module has its dependencies. |
+| [`onApplicationBootstrap`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | Once every module has started. |
+| [`onModuleDestroy`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | When the app is told to stop. |
+| [`beforeApplicationShutdown`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | Before connections close. |
+| [`onApplicationShutdown`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | After connections close. |
 
 The three shutdown hooks run only when the app has
 [shutdown hooks enabled](https://docs.nestjs.com/fundamentals/lifecycle-events#application-shutdown)
-or is closed with `app.close()`.
+or is closed with [`app.close()`](https://docs.nestjs.com/fundamentals/lifecycle-events#application-shutdown).
 
 ## `this`
 
@@ -92,8 +94,8 @@ endpoint's instance as `this`:
 | Fields | `properties` |
 | Methods | `methods` |
 
-What a request gives stays in the handler's argument: `params`, `query`, `input` and everything
-from `injectOnRequest`. TypeScript types `this` under `strict` or `noImplicitThis`.
+What a request gives stays in the handler's argument: `path`, `query`, `headers`, `input` and everything
+from `injectOnRequest`. TypeScript types `this` under [`strict`](https://www.typescriptlang.org/tsconfig/#strict) or [`noImplicitThis`](https://www.typescriptlang.org/tsconfig/#noImplicitThis).
 
 ## An endpoint made for each request
 

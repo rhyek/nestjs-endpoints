@@ -1,5 +1,5 @@
-import { endpoint } from 'nestjs-endpoints';
+import router from '../router';
 
-export default endpoint.query({
+export default router.query({
   handler: () => Promise.reject(new Error('test')),
 });

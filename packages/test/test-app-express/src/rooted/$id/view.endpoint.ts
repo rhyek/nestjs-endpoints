@@ -1,7 +1,8 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from '../router';
 
 // A path parameter at the root, beside the name `list`.
-export default endpoint.query({
-  params: z.object({ id: z.string() }),
-  handler: ({ params }) => 'rooted view ' + params.id,
+export default router.query({
+  path: z.object({ id: z.string() }),
+  handler: ({ path }) => 'rooted view ' + path.id,
 });

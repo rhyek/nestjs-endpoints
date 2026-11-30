@@ -1,4 +1,7 @@
 import type { EndpointDescriptor } from './descriptors';
+import { eachRef, rewriteRefs } from './json-refs';
+import { schemaName } from './schema-names';
+import { sortedCopy } from './sorted-copy';
 import type { JsonSchema } from './zod-to-openapi';
 
 export type SharedSchemas = {
@@ -8,54 +11,8 @@ export type SharedSchemas = {
   renamed: ReadonlyMap<string, string>;
 };
 
-/** Where every `$ref` zod emits points: `#/components/schemas/<id>`. */
-export const refPrefix = '#/components/schemas/';
-
-/**
- * A copy of `value` with sorted keys and without `undefined` fields, for
- * comparing and hashing. Functions and regular expressions, which JSON drops,
- * become their source, so a change to a pattern or a callback is a change.
- */
-export function sortedCopy(value: unknown): unknown {
-  if (typeof value === 'function' || value instanceof RegExp) {
-    return String(value);
-  }
-  if (Array.isArray(value)) {
-    return value.map(sortedCopy);
-  }
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, v]) => v !== undefined)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([k, v]) => [k, sortedCopy(v)]),
-    );
-  }
-  return value;
-}
-
 function canonical(value: unknown): string {
   return JSON.stringify(sortedCopy(value));
-}
-
-/**
- * `schema` with its `$ref`s to `named` schemas followed, its own keywords
- * kept over the target's. A ref to nothing in `named`, or back to a schema
- * on the way, stays a ref.
- */
-export function unalias(schema: JsonSchema, named: Record<string, JsonSchema>): JsonSchema {
-  const seen = new Set<string>();
-  let current = schema;
-  while (typeof current.$ref === 'string') {
-    const target = current.$ref.slice(refPrefix.length);
-    if (!current.$ref.startsWith(refPrefix) || seen.has(target) || !named[target]) {
-      return current;
-    }
-    seen.add(target);
-    const { $ref: _ref, ...own } = current;
-    current = { ...named[target], ...own };
-  }
-  return current;
 }
 
 /**
@@ -102,26 +59,7 @@ function gather(
 
 /** A deep copy of `value` with `$ref`s to renamed ids pointing at their twin. */
 export function rewriteOutputRefs<T>(value: T, renamed: ReadonlyMap<string, string>): T {
-  if (Array.isArray(value)) {
-    return value.map((v) => rewriteOutputRefs(v, renamed)) as T;
-  }
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (
-        k === '$ref' &&
-        typeof v === 'string' &&
-        v.startsWith(refPrefix) &&
-        renamed.has(v.slice(refPrefix.length))
-      ) {
-        out[k] = refPrefix + renamed.get(v.slice(refPrefix.length))!;
-      } else {
-        out[k] = rewriteOutputRefs(v, renamed);
-      }
-    }
-    return out as T;
-  }
-  return value;
+  return rewriteRefs(value, (name) => renamed.get(name));
 }
 
 /**
@@ -134,17 +72,20 @@ export function mergeSharedSchemas(descriptors: EndpointDescriptor[]): SharedSch
   const inputs = new Map<string, Found>();
   const outputs = new Map<string, Found>();
   for (const d of descriptors) {
-    if (d.params) {
-      gather(inputs, d.params.components, d.operationId, 'input');
+    if (d.path) {
+      gather(inputs, d.path.components, d.operationId, 'input');
     }
     if (d.query) {
       gather(inputs, d.query.components, d.operationId, 'input');
     }
+    if (d.headers) {
+      gather(inputs, d.headers.components, d.operationId, 'input');
+    }
     if (d.input) {
       gather(inputs, d.input.components, d.operationId, 'input');
     }
-    for (const o of d.outputs) {
-      gather(outputs, o.schema.components, d.operationId, 'output');
+    if (d.output) {
+      gather(outputs, d.output.components, d.operationId, 'output');
     }
   }
 
@@ -162,7 +103,7 @@ export function mergeSharedSchemas(descriptors: EndpointDescriptor[]): SharedSch
         canonical(withoutClosedObjects(rewriteOutputRefs(out.schema, renamed))) !==
         canonical(withoutClosedObjects(inp.schema))
       ) {
-        renamed.set(name, name + 'Output');
+        renamed.set(name, schemaName(name, 'output'));
         changed = true;
       }
     }
@@ -195,34 +136,20 @@ export function mergeSharedSchemas(descriptors: EndpointDescriptor[]): SharedSch
   return { schemas, renamed };
 }
 
-function collectRefs(value: unknown, into: Set<string>) {
-  if (Array.isArray(value)) {
-    for (const v of value) {
-      collectRefs(v, into);
-    }
-  } else if (value && typeof value === 'object') {
-    for (const [k, v] of Object.entries(value)) {
-      if (k === '$ref' && typeof v === 'string' && v.startsWith(refPrefix)) {
-        into.add(v.slice(refPrefix.length));
-      } else {
-        collectRefs(v, into);
-      }
-    }
-  }
-}
-
 /**
- * An operation's own schemas (input, parameters, responses), whose `$ref`s
+ * An operation's own schemas (input, parameters, headers, responses), whose `$ref`s
  * lead to the shared schemas it uses; output refs point at renamed twins.
  */
 export function rootsOf(d: EndpointDescriptor, renamed: SharedSchemas['renamed']) {
   return [
     d.input?.json,
-    d.params?.json,
+    d.path?.json,
     ...d.pathParams.map((p) => p.schema),
     d.query?.json,
     ...(d.query?.parameters ?? []).map((q) => q.schema),
-    ...d.outputs.map((o) => rewriteOutputRefs(o.schema.json, renamed)),
+    d.headers?.json,
+    ...(d.headers?.parameters ?? []).map((h) => h.schema),
+    d.output && rewriteOutputRefs(d.output.json, renamed),
   ].filter((r) => r !== undefined);
 }
 
@@ -233,14 +160,14 @@ export function reachableSchemas(
 ): Record<string, JsonSchema> {
   const found: Record<string, JsonSchema> = {};
   const queue = new Set<string>();
-  collectRefs(roots, queue);
+  eachRef(roots, (name) => queue.add(name));
   for (const name of queue) {
     const schema = shared.schemas[name];
     if (!schema || name in found) {
       continue;
     }
     found[name] = schema;
-    collectRefs(schema, queue);
+    eachRef(schema, (name) => queue.add(name));
   }
   return found;
 }

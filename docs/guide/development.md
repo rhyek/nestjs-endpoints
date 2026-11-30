@@ -32,12 +32,13 @@ NODE_ENV=development node --watch \
 
 :::
 
-Also turn on `watch` in `NestjsEndpoints.forRoot`. `node --watch` restarts only for files the app
-has already loaded, and `watch` makes it restart for a new endpoint file too:
+Also turn on `watch` in `NestjsEndpoints.forRoot`.
+[`node --watch`](https://nodejs.org/api/cli.html#--watch) restarts only for files the app has
+already loaded, and `watch` makes it restart for a new endpoint file too:
 
 ```ts
 NestjsEndpoints.forRoot({
-  router: { rootDirectory: './endpoints' },
+  router,
   watch: process.env.NODE_ENV === 'development',
 });
 ```

@@ -107,7 +107,8 @@ export class ${Service} {
   }
 }
 `,
-    [`src/endpoints/${resource}/list.endpoint.ts`]: `import { endpoint, z } from 'nestjs-endpoints';
+    [`src/endpoints/${resource}/list.endpoint.ts`]: `import { endpoint } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { ${Service} } from './${service}.js';
 
 export default endpoint.query({
@@ -116,7 +117,8 @@ export default endpoint.query({
   handler: ({ ${resource} }) => ${resource}.list(),
 });
 `,
-    [`src/endpoints/${resource}/create.endpoint.ts`]: `import { endpoint, z } from 'nestjs-endpoints';
+    [`src/endpoints/${resource}/create.endpoint.ts`]: `import { endpoint } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { ${Service} } from './${service}.js';
 
 export default endpoint.mutation({
@@ -221,7 +223,8 @@ export class ProjectsService {
   for (const [name, kind, input, output, call] of endpoints) {
     const up = name.includes('/') ? '../' : './';
     files[`src/endpoints/projects/${name}.endpoint.ts`] =
-      `import { endpoint, z } from 'nestjs-endpoints';
+      `import { endpoint } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { ProjectsService } from '${up}projects.service.js';
 
 export default endpoint.${kind}({

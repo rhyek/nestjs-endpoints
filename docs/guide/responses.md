@@ -1,27 +1,37 @@
 ---
-description: An endpoint's output schema — one response, a schema per status code, and transforms in output schemas.
+description: An endpoint's output schema — the response it validates, several kinds of result, and transforms in output schemas.
 ---
 
 # Responses
 
-`output` is the Zod schema of an endpoint's response body. The compiler
-[checks the handler's return value](./type-safety.md#the-return-value) against it, the response
-is parsed with it before it is sent, and the [generated clients](../clients/codegen.md) take the
-response's type from it.
+`output` is the Zod schema of an endpoint's response body. The compiler checks the handler's
+return value against it, the response is parsed with it before it is sent, and the
+[generated clients](../clients/codegen.md) take the response's type from it.
 
-Without `output`, the response is sent unvalidated and the generated client types it as `any`.
+Without `output`, the response is sent unvalidated and the generated client types it as `unknown`.
 
 ## One response
 
-With a single schema, return the value. The endpoint answers `200`, whatever its method.
+With a single schema, return the value. The endpoint answers `200`, whatever its method, unless
+an [`HttpCode()`](https://docs.nestjs.com/controllers#status-code) among its
+[`decorators`](../reference/endpoint.md#options) sets another success status:
+
+```ts
+decorators: [HttpCode(201)],
+```
+
+The OpenAPI document and the generated clients have that status in place of `200`. A `204` or
+`205` has no body: the endpoint then takes no `output`, and the generated client's `data` is
+`void`.
 
 ```ts twoslash
 // @filename: src/endpoints/orders/$orderId.view.sample.ts
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { OrdersService } from './orders.service.js';
+import router from './router.js';
 // ---cut---
-export default endpoint.query({
-  params: z.object({ orderId: z.coerce.number() }),
+export default router.query({
+  path: z.object({ orderId: z.coerce.number() }),
   output: z.object({
     id: z.number(),
     status: z.enum(['pending', 'paid', 'cancelled']),
@@ -29,66 +39,27 @@ export default endpoint.query({
   }),
   inject: { orders: OrdersService },
   // `orders.find()` returns more fields than `output` declares
-  handler: ({ params, orders }) => orders.find(params.orderId),
+  handler: ({ path, orders }) => orders.find(path.orderId),
 });
 ```
 
 Parsing strips the keys the schema doesn't declare, so a handler can return a whole record and
 send only what `output` names. A return value that fails `output` is answered `500`.
 
-## Several statuses
+## Several kinds of result
 
-Give `output` a schema per status code, and return `response(status, body)`:
+When a request can come to several outcomes the caller must handle, make `output` a union of
+them, each answered with the endpoint's success status. See [Result unions](./result-unions.md).
 
-```ts twoslash
-// @filename: src/endpoints/appointments/create.sample.ts
-import { endpoint, z } from 'nestjs-endpoints';
-declare class AppointmentsService {
-  hasConflict(date: Date): Promise<boolean>;
-  create(userId: number, date: Date): Promise<{ id: number; address: string }>;
-}
-// ---cut---
-export default endpoint.mutation({
-  input: z.object({
-    userId: z.number(),
-    date: z.coerce.date(),
-  }),
-  output: {
-    201: z.object({ id: z.number(), address: z.string() }).meta({
-      description: 'Appointment created',
-    }),
-    409: z.object({
-      message: z.string(),
-      errorCode: z.string(),
-    }),
-  },
-  inject: { appointments: AppointmentsService },
-  handler: async ({ input, appointments, response }) => {
-    if (await appointments.hasConflict(input.date)) {
-      return response(409, {
-        message: 'Appointment has conflict',
-        errorCode: 'APPOINTMENT_CONFLICT',
-      });
-    }
-    return response(
-      201,
-      await appointments.create(input.userId, input.date),
-    );
-  },
-});
-```
-
-A schema's `.meta({ description })` describes its status's response in an
-[OpenAPI document](../clients/openapi.md). In the generated client, a status outside the 2xx
-range is thrown as a [`ResponseError`](../clients/axios.md#errors).
-
-For failures that aren't part of an endpoint's documented responses, throw
-[NestJS's HTTP exceptions](./nestjs.md#errors).
+What stops a request from being served is not a result: throw one of
+[NestJS's HTTP exceptions](./nestjs.md#errors), which answers with its own status and reaches the
+generated client as a [`ResponseError`](../clients/calls.md#errors).
 
 ## Transforms in output schemas
 
-A `.transform()` in an `output` schema hides what it produces from the generated clients. Use
-`.overwrite()` for a transform that keeps the type, or say what it produces with `.meta()`:
+A [`.transform()`](https://zod.dev/api#transform) in an `output` schema hides what it produces from the generated clients. Use
+[`.overwrite()`](https://zod.dev/v4#overwrite) for a transform that keeps the type, or say what
+it produces with [`.meta()`](https://zod.dev/metadata#meta):
 
 ```ts
 // the same type in and out

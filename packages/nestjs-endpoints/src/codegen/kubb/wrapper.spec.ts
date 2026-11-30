@@ -1,21 +1,21 @@
 import { createFileSystem } from 'typescript/fs';
 import { API } from 'typescript/sync';
 import { describe, expect, test } from 'vitest';
+import { documentOfDescriptors } from '../../../test/client-source';
 import type { EndpointDescriptor } from '../../descriptors';
-import type { SharedSchemas } from '../../shared-schemas';
-import { buildAxiosWrapperSource, buildReactQueryWrapperSource } from './wrapper';
+import { reactQueryKinds } from './operation-kind';
+import { buildWrapperSource, type ReactLayer, type Transport, type TreeImports } from './wrapper';
 
 /** A minimal descriptor for the wrapper builder. */
 function descriptor(
-  fields: Pick<EndpointDescriptor, 'operationId' | 'kind' | 'method' | 'path'> &
+  fields: Pick<EndpointDescriptor, 'operationId' | 'kind' | 'method' | 'url'> &
     Partial<EndpointDescriptor>,
 ): EndpointDescriptor {
   return {
     pathParams: [],
     namespaceChain: [],
     tags: [],
-    summary: '',
-    outputs: [],
+    status: 200,
     ...fields,
   };
 }
@@ -25,7 +25,7 @@ const descriptors = [
     operationId: 'Greet',
     kind: 'query',
     method: 'post',
-    path: '/greet',
+    url: '/greet',
     input: {
       json: {
         type: 'object',
@@ -39,47 +39,80 @@ const descriptors = [
     operationId: 'ArticlesLatest',
     kind: 'query',
     method: 'post',
-    path: '/articles/latest',
+    url: '/articles/latest',
   }),
   descriptor({
     operationId: 'AuthLogin',
     kind: 'mutation',
     method: 'post',
-    path: '/auth/login',
+    url: '/auth/login',
     input: { json: { type: 'object' }, components: {} },
   }),
   descriptor({
     operationId: 'AuthLogout',
     kind: 'mutation',
     method: 'post',
-    path: '/auth/logout',
+    url: '/auth/logout',
   }),
   descriptor({
     operationId: 'UserAdminList',
     kind: 'query',
     method: 'get',
-    path: '/user-admin/list',
+    url: '/user-admin/list',
     namespaceChain: ['user-admin'],
   }),
 ];
 
-const shared: SharedSchemas = { schemas: {}, renamed: new Map() };
+const imports: TreeImports = {
+  clients: { query: './c/clients/queries', mutation: './c/clients/mutations' },
+  hooks: { query: './c/hooks/queries', mutation: './c/hooks/mutations' },
+  types: './c/types',
+  runtime: './c/.kubb/client',
+  kindRuntimes: { query: './c/query-client', mutation: './c/mutation-client' },
+  transport: './c/transport',
+  transportRuntime: './c/fetch-runtime',
+  binding: './c/binding',
+  schemas: './c/schemas',
+  context: './c/context',
+};
 
-const source = buildReactQueryWrapperSource({
-  descriptors,
-  shared,
-  opsImport: './c/clients',
-  hooksImport: './c/hooks',
-  runtimeImport: './c/.kubb/client',
-  typesImport: './c/types',
-  schemasImport: './c/schemas',
-  contextImport: './c/context',
-  pluginOptions: undefined,
-  inputSchemaNames: new Set(['greet', 'authLogin']),
+/**
+ * The wrapper of `descriptors`, whose operations are as their endpoints declare them: a React
+ * Query one with `react` (each operation with the helpers its kind gets, and the request schemas
+ * `requestSchemaNames` names), otherwise a fetch or axios one. `taken` names the app's types.
+ */
+function wrapper(
+  of: readonly EndpointDescriptor[],
+  options: {
+    transport?: Transport;
+    react?: Partial<ReactLayer>;
+    taken?: string[];
+  } = {},
+): string {
+  const document = documentOfDescriptors(of);
+  const { transport = 'fetch', taken = [] } = options;
+  return buildWrapperSource({
+    transport,
+    descriptors: of,
+    document,
+    kinds: new Set(of.map((d) => d.kind)),
+    imports: { ...imports, transportRuntime: `./c/${transport}-runtime` },
+    taken: (name) => taken.includes(name),
+    tagDescriptions: {},
+    react: options.react && {
+      helperKinds: reactQueryKinds(of, undefined, document).helperKinds,
+      requestSchemaNames: new Set(),
+      ...options.react,
+    },
+  });
+}
+
+const source = wrapper(descriptors, {
+  react: { requestSchemaNames: new Set(['greet', 'authLogin']) },
 });
 
 /** The expression the wrapper assigns to `key`, up to the end of its line. */
-const entry = (key: string) => new RegExp(`^\\s*${key}: (.*),$`, 'm').exec(source)?.[1];
+const entry = (key: string, of = source) => new RegExp(`^\\s*${key}: (.*),$`, 'm').exec(of)?.[1];
 
 /** TypeScript's syntax errors in `source`, parsed as a `.tsx` file. */
 function syntaxErrors(source: string): string[] {
@@ -99,390 +132,111 @@ function syntaxErrors(source: string): string[] {
   }
 }
 
-describe('buildReactQueryWrapperSource', () => {
-  test('a query operation carries its query key and bound query options', () => {
-    expect(entry('greet')).toContain('queryKey: _hooks.greetQueryKey');
+describe('a React Query wrapper', () => {
+  test("binds each operation to the client of its kind, with its kind's helpers", () => {
+    expect(entry('articlesLatest')).toBe(
+      '_bind.operation(_ops.articlesLatest, _query, { queryKey: _hooks.articlesLatestQueryKey, queryOptions: _bind.options(_hooks.articlesLatestQueryOptions, _query, 0) })',
+    );
+    expect(entry('authLogin')).toBe(
+      '_bind.operation(_ops.authLogin, _mutation, { mutationKey: _hooks.authLoginMutationKey, mutationOptions: _bind.options(_hooks.authLoginMutationOptions, _mutation, 0), schemas: _schemas.authLogin })',
+    );
     expect(entry('greet')).toContain(
-      'queryOptions: bindOptions(_hooks.greetQueryOptions, _client, 1)',
+      'queryOptions: _bind.options(_hooks.greetQueryOptions, _query, 1)',
     );
-    expect(entry('articlesLatest')).toContain(
-      'queryOptions: bindOptions(_hooks.articlesLatestQueryOptions, _client, 0)',
+    expect(source).toContain('  const _query = _bind.forQuery(_client);\n');
+    expect(source).toContain('  const _mutation = _bind.forMutation(_client);\n');
+  });
+
+  test('binds each hook to its client in React context, a query hook after its request', () => {
+    expect(entry('useGreet')).toBe('_context.bindHook(_hooks.useGreet, 1, _bind.forQuery)');
+    expect(entry('useArticlesLatest')).toBe(
+      '_context.bindHook(_hooks.useArticlesLatest, 0, _bind.forQuery)',
     );
-    expect(entry('greet')).not.toContain('mutation');
-  });
-
-  test('a mutation operation carries its mutation key and bound mutation options', () => {
-    expect(entry('authLogin')).toContain('mutationKey: _hooks.authLoginMutationKey');
-    expect(entry('authLogin')).toContain(
-      'mutationOptions: bindOptions(_hooks.authLoginMutationOptions, _client, 0)',
+    expect(entry('useAuthLogin')).toBe(
+      '_context.bindHook(_hooks.useAuthLogin, 0, _bind.forMutation)',
     );
-    expect(entry('authLogout')).toContain(
-      'mutationOptions: bindOptions(_hooks.authLogoutMutationOptions, _client, 0)',
-    );
-    expect(entry('authLogin')).not.toContain('query');
+    expect(source).toContain('[_context.CLIENT_CONTEXT]: _ctx');
+    expect(source).toContain('interceptors: _client.interceptors');
   });
 
-  test('only operations with input or a query carry schemas', () => {
-    expect(entry('authLogin')).toContain('schemas: _schemas.authLogin');
-    expect(entry('greet')).toContain('schemas: _schemas.greet');
-    expect(entry('authLogout')).not.toContain('schemas');
-    expect(entry('articlesLatest')).not.toContain('schemas');
-    expect(source).toContain(`import * as _schemas from './c/schemas';`);
+  test('an operation Kubb gives no helpers keeps only its call, and has no hook', () => {
+    const ping = descriptor({ operationId: 'Ping', kind: 'query', method: 'get', url: '/ping' });
+    const none = wrapper([ping], { react: { helperKinds: new Map() } });
+    expect(entry('ping', none)).toBe('_bind.client(_ops.ping, _query)');
+    expect(none).not.toContain('usePing');
+    // No module of hooks, which Kubb then doesn't write.
+    expect(none).not.toContain('/hooks/');
   });
 
-  test('the call itself stays the bound request function', () => {
-    for (const name of ['greet', 'articlesLatest', 'authLogin', 'authLogout']) {
-      // One call binds the client and attaches the tree, so the request
-      // function keeps its generic signature (`throwOnError: false`).
-      expect(entry(name)).toMatch(new RegExp(`^bindOperation\\(_ops\\.${name}, _client, \\{`));
-    }
-    expect(entry('list')).toMatch(/^bindOperation\(_ops\.userAdminList, _client, \{/);
+  test('imports the request schemas only when an operation has some', () => {
+    expect(source).toContain("import * as _schemas from './c/schemas';");
+    expect(wrapper(descriptors, { react: {} })).not.toContain('_schemas');
   });
 
-  test('hooks and root keys are unchanged', () => {
-    expect(source).toContain('useGreet: bindHook(_hooks.useGreet, 1)');
-    expect(source).toContain('useAuthLogin: bindHook(_hooks.useAuthLogin, 0)');
-    expect(source).toContain('axios: _axios,');
-    expect(source).toContain('[_CTX]: _ctx,');
-    expect(source).toMatch(/"user-admin": \{/);
-  });
-
-  test('it declares only the binders and imports only the schemas its operations use', () => {
-    const build = (only: EndpointDescriptor[]) =>
-      buildReactQueryWrapperSource({
-        descriptors: only,
-        shared,
-        opsImport: './c/clients',
-        hooksImport: './c/hooks',
-        runtimeImport: './c/.kubb/client',
-        typesImport: './c/types',
-        schemasImport: './c/schemas',
-        contextImport: './c/context',
-        pluginOptions: undefined,
-        inputSchemaNames: new Set(),
-      });
-    const queriesOnly = build([
-      descriptor({
-        operationId: 'ArticlesLatest',
-        kind: 'query',
-        method: 'post',
-        path: '/articles/latest',
-      }),
-    ]);
-    expect(queriesOnly).toContain('function bindOptions');
-    expect(queriesOnly).not.toContain('mutationOptions');
-    expect(queriesOnly).not.toContain('_schemas');
-    const mutationsOnly = build([
-      descriptor({
-        operationId: 'AuthLogout',
-        kind: 'mutation',
-        method: 'post',
-        path: '/auth/logout',
-      }),
-    ]);
-    expect(mutationsOnly).toContain('function bindOptions');
-    expect(mutationsOnly).not.toContain('queryOptions');
-    // No query or mutation helpers: no binder for them.
-    const neither = build([]);
-    expect(neither).not.toContain('bindOptions');
-  });
-
-  test('an operation Kubb gives neither query nor mutation helpers keeps only its call', () => {
-    const build = (
-      pluginOptions: Parameters<typeof buildReactQueryWrapperSource>[0]['pluginOptions'],
-    ) =>
-      buildReactQueryWrapperSource({
-        descriptors: [
-          descriptor({
-            operationId: 'Greet',
-            kind: 'query',
-            method: 'post',
-            path: '/greet',
-          }),
-          descriptor({
-            operationId: 'Ping',
-            kind: 'query',
-            method: 'get',
-            path: '/ping',
-          }),
-          descriptor({
-            operationId: 'ItemSave',
-            kind: 'mutation',
-            method: 'put',
-            path: '/item',
-          }),
-        ],
-        shared,
-        opsImport: './c/clients',
-        hooksImport: './c/hooks',
-        runtimeImport: './c/.kubb/client',
-        typesImport: './c/types',
-        schemasImport: './c/schemas',
-        contextImport: './c/context',
-        pluginOptions,
-        inputSchemaNames: new Set(['itemSave']),
-      });
-    const defaults = build(undefined);
-    expect(defaults).toContain('usePing: bindHook(_hooks.usePing, 0)');
-    expect(defaults).toContain('useItemSave: bindHook(_hooks.useItemSave, 0)');
-
-    const noQueries = build({ query: false });
-    expect(noQueries).toMatch(/^\s*greet: bindClient\(_ops\.greet, _client\),$/m);
-    expect(noQueries).not.toContain('useGreet');
-    expect(noQueries).not.toContain('queryOptions');
-
-    // Still its input schema, without mutation helpers Kubb didn't generate.
-    const noMutations = build({ mutation: false });
-    expect(noMutations).toMatch(
-      /^\s*itemSave: bindOperation\(_ops\.itemSave, _client, \{ schemas: _schemas\.itemSave \}\),$/m,
-    );
-    expect(noMutations).not.toContain('useItemSave');
-
-    // Turned off for one operation by the first override it matches.
-    const pingOff = build({
-      override: [
-        {
-          type: 'operationId',
-          pattern: '^Ping$',
-          options: { query: false },
-        },
-      ],
-    });
-    expect(pingOff).toMatch(/^\s*ping: bindClient\(_ops\.ping, _client\),$/m);
-    expect(pingOff).not.toContain('usePing');
-    expect(pingOff).toContain('useGreet');
-
-    // Left out by `exclude`: Kubb generated nothing for it.
-    const excluded = build({
-      exclude: [{ type: 'operationId', pattern: '^Greet$' }],
-    });
-    expect(excluded).toMatch(/^\s*greet: bindClient\(_ops\.greet, _client\),$/m);
-    expect(excluded).not.toContain('useGreet');
-  });
-
-  test('InputSchema is exported for consumers to name', () => {
-    expect(source).toContain(`export type { InputSchema } from './c/schemas';`);
-  });
-
-  test("the app's own InputSchema type is not hidden by the client's", () => {
-    const withOwn = buildReactQueryWrapperSource({
-      descriptors: [
-        ...descriptors,
-        descriptor({
-          operationId: 'FormSave',
-          kind: 'mutation',
-          method: 'post',
-          path: '/form/save',
-          input: {
-            json: { $ref: '#/components/schemas/InputSchema' },
-            components: {},
-          },
-        }),
-      ],
-      shared: {
-        schemas: { InputSchema: { type: 'object' } },
-        renamed: new Map(),
-      },
-      opsImport: './c/clients',
-      hooksImport: './c/hooks',
-      runtimeImport: './c/.kubb/client',
-      typesImport: './c/types',
-      schemasImport: './c/schemas',
-      contextImport: './c/context',
-      pluginOptions: undefined,
-      inputSchemaNames: new Set(),
-    });
-    expect(withOwn).toContain(`export type * from './c/types';`);
-    expect(withOwn).not.toContain('export type { InputSchema }');
-  });
-
-  test("another namespace's InputSchema does not hide the client's", () => {
-    // The app's `InputSchema` belongs to an `admin` operation; this client
-    // is filtered to `public`, so Kubb generates no type of that name.
-    const filtered = buildReactQueryWrapperSource({
-      descriptors: [
-        descriptor({
-          operationId: 'PublicGreet',
-          kind: 'query',
-          method: 'post',
-          path: '/public/greet',
-          namespaceChain: ['public'],
-        }),
-      ],
-      shared: {
-        schemas: { InputSchema: { type: 'object' } },
-        renamed: new Map(),
-      },
-      opsImport: './c/clients',
-      hooksImport: './c/hooks',
-      runtimeImport: './c/.kubb/client',
-      typesImport: './c/types',
-      schemasImport: './c/schemas',
-      contextImport: './c/context',
-      pluginOptions: undefined,
-      inputSchemaNames: new Set(),
-    });
-    expect(filtered).toContain(`export type { InputSchema } from './c/schemas';`);
-  });
-
-  test('a query without search parameters binds its hook without a request', () => {
-    const emptyQuery = buildReactQueryWrapperSource({
-      descriptors: [
-        descriptor({
-          operationId: 'Everything',
-          kind: 'query',
-          method: 'get',
-          path: '/everything',
-          query: {
-            json: { type: 'object', properties: {} },
-            components: {},
-            parameters: [],
-          },
-        }),
-      ],
-      shared,
-      opsImport: './c/clients',
-      hooksImport: './c/hooks',
-      runtimeImport: './c/.kubb/client',
-      typesImport: './c/types',
-      schemasImport: './c/schemas',
-      contextImport: './c/context',
-      pluginOptions: undefined,
-      inputSchemaNames: new Set(),
-    });
-    expect(emptyQuery).toContain('useEverything: bindHook(_hooks.useEverything, 0)');
-    expect(emptyQuery).toContain(
-      'queryOptions: bindOptions(_hooks.everythingQueryOptions, _client, 0)',
-    );
-  });
-
-  test('the emitted wrapper parses', () => {
+  test('parses', () => {
     expect(syntaxErrors(source)).toEqual([]);
-  });
-
-  test('takes its React context from a module of its own, which no API changes', () => {
-    expect(source).toContain(
-      `import { ApiClientContext, CLIENT_CONTEXT as _CTX, type ApiClientContextValue } from './c/context';`,
-    );
-    expect(source).not.toContain('createContext');
-  });
-
-  test('for an app with no endpoints, refers to none of the modules Kubb then leaves out', () => {
-    const empty = buildReactQueryWrapperSource({
-      descriptors: [],
-      shared,
-      opsImport: './c/clients',
-      hooksImport: './c/hooks',
-      runtimeImport: './c/.kubb/client',
-      typesImport: './c/types',
-      schemasImport: './c/schemas',
-      contextImport: './c/context',
-      pluginOptions: undefined,
-      inputSchemaNames: new Set(),
-    });
-    expect(empty).not.toMatch(/\.\/c\/(clients|hooks|types)'/);
-    // Nothing is declared that nothing reads: a consumer's `noUnusedLocals` would fail it.
-    expect(empty).not.toMatch(/_ops|_hooks|_client\b/);
-    for (const name of ['createApiClient', 'useApiClient', 'ApiClientProvider']) {
-      expect(empty).toContain(`export const ${name} =`);
-    }
-    expect(empty).toContain('export type ApiClient =');
-    expect(empty).toContain(`export { isResponseError, ResponseError } from './c/.kubb/client';`);
-    expect(empty).toContain(`export type { InputSchema } from './c/schemas';`);
-    expect(syntaxErrors(empty)).toEqual([]);
-  });
-
-  test('with no operation Kubb gives a hook, does not import the hooks', () => {
-    const noHooks = buildReactQueryWrapperSource({
-      descriptors: [descriptors[1]],
-      shared,
-      opsImport: './c/clients',
-      hooksImport: './c/hooks',
-      runtimeImport: './c/.kubb/client',
-      typesImport: './c/types',
-      schemasImport: './c/schemas',
-      contextImport: './c/context',
-      pluginOptions: { query: false },
-      inputSchemaNames: new Set(),
-    });
-    expect(noHooks).toContain(`import * as _ops from './c/clients';`);
-    expect(noHooks).not.toContain('_hooks');
   });
 });
 
-describe('buildAxiosWrapperSource', () => {
-  const build = (shared: SharedSchemas, only = descriptors) =>
-    buildAxiosWrapperSource({
-      descriptors: only,
-      shared,
-      clientsImport: './c/clients',
-      runtimeImport: './c/.kubb/client',
-      typesImport: './c/types',
-    });
+describe.each<Transport>(['fetch', 'axios'])('a %s wrapper', (transport) => {
+  const plain = wrapper(descriptors, { transport });
 
-  test("each client sends through its own axios instance, with Kubb's runtime", () => {
-    const axiosSource = build(shared);
-    expect(axiosSource).toContain('createClient({ transport: createAxiosTransport(axios) })');
-    expect(axiosSource).toMatch(/^\s*greet: bindClient\(_ops\.greet, _client\),$/m);
-    expect(axiosSource).toContain('axios: _axios,');
-    expect(syntaxErrors(axiosSource)).toEqual([]);
+  test('binds each operation to the client of its kind', () => {
+    expect(entry('greet', plain)).toBe('_bind.client(_ops.greet, _query)');
+    expect(entry('authLogin', plain)).toBe('_bind.client(_ops.authLogin, _mutation)');
+    expect(plain).toContain(`from './c/${transport}-runtime';`);
+    expect(plain).not.toContain('_hooks');
   });
 
-  test("Kubb's ResponseError is exported, unless the app's own type has its name", () => {
-    expect(build(shared)).toContain(
-      `export { isResponseError, ResponseError } from './c/.kubb/client';`,
-    );
-    const withOwn = build({ schemas: { ResponseError: { type: 'object' } }, renamed: new Map() }, [
-      descriptor({
-        operationId: 'Fail',
-        kind: 'mutation',
-        method: 'post',
-        path: '/fail',
-        input: { json: { $ref: '#/components/schemas/ResponseError' }, components: {} },
-      }),
-    ]);
-    expect(withOwn).toContain(`export { isResponseError } from './c/.kubb/client';`);
+  test('declares the client of a kind only when it has operations of that kind', () => {
+    const queries = wrapper([descriptors[0]], { transport });
+    expect(queries).toContain('const _query = ');
+    expect(queries).not.toContain('_mutation');
+    expect(queries).not.toContain('/clients/mutations');
   });
 
-  /** A client of one operation whose input is the app's schema `name`. */
-  const withSchema = (name: string) =>
-    build({ schemas: { [name]: { type: 'object' } }, renamed: new Map() }, [
-      descriptor({
-        operationId: 'Fail',
-        kind: 'mutation',
-        method: 'post',
-        path: '/fail',
-        input: { json: { $ref: `#/components/schemas/${name}` }, components: {} },
-      }),
-    ]);
+  test('parses', () => {
+    expect(syntaxErrors(plain)).toEqual([]);
+  });
+});
 
-  // Kubb names the type of a schema in PascalCase: `response-error` is `ResponseError` too.
-  test.each(['ResponseError', 'response-error', 'Response_Error'])(
-    "Kubb's ResponseError is not exported beside the app's schema %s",
-    (name) => {
-      expect(withSchema(name)).toContain(`export { isResponseError } from './c/.kubb/client';`);
-    },
-  );
+test('the axios wrapper has its instance at its root', () => {
+  const axios = wrapper(descriptors, { transport: 'axios' });
+  expect(axios).toContain('const { client: _client, axios: _axios } = _clientFor(config);');
+  expect(axios).toContain('axios: _axios');
+});
 
-  // Kubb names these `Responseerror` and `RESPONSEERROR`: neither hides the runtime's.
-  test.each(['responseerror', 'RESPONSE_ERROR'])(
-    "Kubb's ResponseError is exported beside the app's schema %s",
-    (name) => {
-      expect(withSchema(name)).toContain(
-        `export { isResponseError, ResponseError } from './c/.kubb/client';`,
-      );
-    },
-  );
-
-  test('for an app with no endpoints, refers to none of the modules Kubb then leaves out', () => {
-    const empty = build(shared, []);
-    expect(empty).not.toMatch(/\.\/c\/(clients|types)'/);
-    // Nothing is declared that nothing reads: a consumer's `noUnusedLocals` would fail it.
-    expect(empty).not.toMatch(/_ops|_client\b|_clientFor|createClient\b|ClientInstance/);
-    expect(empty).toContain('export const createApiClient =');
-    expect(empty).toContain('export type ApiClient =');
-    expect(empty).toContain('axios: _axios,');
-    expect(empty).toContain(`export { isResponseError, ResponseError } from './c/.kubb/client';`);
+test.each([undefined, {}])(
+  'for an app with no endpoints, refers to none of the modules Kubb then leaves out (react: %o)',
+  (react) => {
+    const empty = wrapper([], { react });
+    expect(empty).not.toMatch(/\/clients\/|\/hooks\/|\/types'|\/binding'|_bind/);
+    expect(empty).not.toContain('_query');
     expect(syntaxErrors(empty)).toEqual([]);
-  });
+  },
+);
+
+test('exports each of its own names that no type of the app has', () => {
+  const names = [
+    'isResponseError',
+    'ResponseError',
+    'ConnectionError',
+    'isConnectionError',
+    'ApiClientConfig',
+    'QueryRetry',
+    'QueryOperationOptions',
+    'MutationOperationOptions',
+    'RequestSchema',
+    'ApiClient',
+  ];
+  const exported = (of: string) =>
+    names.filter((name) =>
+      new RegExp(`export (type )?\\{[^}]*\\b${name}\\b[^}]*\\}|export type ${name} =`).test(of),
+    );
+  expect(exported(source)).toEqual(names);
+  expect(exported(wrapper(descriptors, { react: {}, taken: names }))).toEqual([]);
+  // The client's type is still what its hook and its provider take.
+  expect(wrapper(descriptors, { react: {}, taken: ['ApiClient'] })).toContain(
+    'export const useApiClient = (): ReturnType<typeof createApiClient> => {',
+  );
 });

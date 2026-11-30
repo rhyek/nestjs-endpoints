@@ -35,3 +35,6 @@ packages/nestjs-endpoints/LICENSE
 /.claude/worktrees/
 # Env files a worktree's setup generates
 .env*.worktree
+
+# Router trees the library's specs write to disk (packages/nestjs-endpoints/test/routing.ts)
+/packages/nestjs-endpoints/test/.trees/

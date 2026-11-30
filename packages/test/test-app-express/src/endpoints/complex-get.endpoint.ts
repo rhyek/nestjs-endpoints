@@ -1,8 +1,9 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from './router';
 
 // A nested object in the search parameters (`?add[a]=5&add[b]=7`), and an
 // array (`?tags=a&tags=b`, or `?tags=a` for one).
-export default endpoint.query({
+export default router.query({
   method: 'get',
   query: z.object({
     add: z.object({

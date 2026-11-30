@@ -1,5 +1,5 @@
 import { findPackageJSON } from 'node:module';
-import type { DocumentedSchema } from './document-schemas';
+import type { SwaggerSchema } from './swagger-schemas';
 
 /**
  * `@nestjs/swagger`, or `undefined` in an app that hasn't installed it. Only a package that
@@ -36,23 +36,45 @@ const swagger = await loadSwagger();
 // schema, though only `ApiResponse`'s options type says so.
 const nothing = () => () => {};
 type Decorator<Options> = (options: Options) => MethodDecorator;
-type Documented = { standardSchema: DocumentedSchema };
-type Parameter = Documented & { name: string; required: boolean };
+type Documented = { standardSchema: SwaggerSchema };
+type Parameter = Documented & { name: string; required: boolean; description?: string };
 
 export const ApiOperation = (swagger?.ApiOperation ?? nothing) as Decorator<{
   operationId: string;
   tags: string[];
   summary: string;
+  description?: string;
 }>;
 export const ApiExtension = (swagger?.ApiExtension ?? nothing) as (
   key: `x-${string}`,
   value: unknown,
 ) => MethodDecorator;
-export const ApiBody = (swagger?.ApiBody ?? nothing) as Decorator<Documented>;
+export const ApiBody = (swagger?.ApiBody ?? nothing) as Decorator<
+  Documented & { description?: string; required: boolean }
+>;
 export const ApiParam = (swagger?.ApiParam ?? nothing) as Decorator<Parameter>;
 export const ApiQuery = (swagger?.ApiQuery ?? nothing) as Decorator<
   Parameter & { style?: 'deepObject'; explode?: boolean }
 >;
+/**
+ * A header parameter, added as `ApiQuery` adds a search parameter. `ApiHeader` takes no
+ * `standardSchema`, and puts a `type: 'string'` under the schema it is given, which a schema
+ * with no `type` of its own, such as a nullable or a union, would then contradict.
+ */
+export const ApiHeader: Decorator<Parameter> = swagger
+  ? ({ name, ...parameter }) =>
+      (_target, _key, descriptor) => {
+        const { API_PARAMETERS } = swagger.DECORATORS;
+        const method = descriptor.value as object;
+        const parameters: unknown[] = Reflect.getMetadata(API_PARAMETERS, method) ?? [];
+        Reflect.defineMetadata(
+          API_PARAMETERS,
+          [...parameters, { name, in: 'header', ...parameter }],
+          method,
+        );
+        return descriptor;
+      }
+  : nothing;
 export const ApiResponse = (swagger?.ApiResponse ?? nothing) as Decorator<
-  Documented & { status: number; description?: string }
+  Partial<Documented> & { status: number; description?: string }
 >;

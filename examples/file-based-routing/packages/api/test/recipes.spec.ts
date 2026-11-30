@@ -60,11 +60,11 @@ describe('recipes endpoints', () => {
     // through the same Zod schema as live HTTP calls, so strings get
     // coerced to numbers.
     await expect(
-      view.invoke({ params: { recipeId: String(id) } }),
+      view.invoke({ path: { recipeId: String(id) } }),
     ).resolves.toEqual({ id, name: 'Pizza' });
 
     await expect(
-      edit.invoke({ params: { recipeId: id }, input: { name: 'Margherita' } }),
+      edit.invoke({ path: { recipeId: id }, input: { name: 'Margherita' } }),
     ).resolves.toEqual({ id, name: 'Margherita' });
 
     await app.close();

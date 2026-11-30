@@ -9,22 +9,25 @@ controller receives them: its constructor, and its method's parameters.
 
 ```ts twoslash
 // @filename: src/endpoints/orders/$orderId.refund.sample.ts
-import { decorated, endpoint, z } from 'nestjs-endpoints';
+import { decorated } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { CurrentUser, type User } from '../../auth/current-user.decorator.js';
 import { PaymentsService } from '../../payments/payments.service.js';
 // ---cut---
 // src/endpoints/orders/$orderId.refund.endpoint.ts
 //   →  POST /orders/:orderId/refund
-export default endpoint.mutation({
-  params: z.object({ orderId: z.coerce.number() }),
+import router from './router.js';
+
+export default router.mutation({
+  path: z.object({ orderId: z.coerce.number() }),
   input: z.object({ reason: z.string() }),
   output: z.object({ refunded: z.boolean() }),
   // resolved once, as a controller's constructor arguments are
   inject: { payments: PaymentsService },
   // resolved on every request
   injectOnRequest: { user: decorated<User>(CurrentUser()) },
-  handler: ({ params, input, payments, user }) =>
-    payments.refund(params.orderId, input.reason, user.id),
+  handler: ({ path, input, payments, user }) =>
+    payments.refund(path.orderId, input.reason, user.id),
 });
 ```
 
@@ -38,13 +41,14 @@ service, as `PaymentsService` is here, for domain logic several endpoints share.
 its instance.
 
 A provider registered under a token that is not a class needs `decorated<T>()`, which pairs
-NestJS's `@Inject()` with the type the handler should see:
+NestJS's [`@Inject()`](https://docs.nestjs.com/fundamentals/custom-providers#non-class-based-provider-tokens) with the type the handler should see:
 
 ```ts
 import { Inject } from '@nestjs/common';
-import { decorated, endpoint } from 'nestjs-endpoints';
+import { decorated } from 'nestjs-endpoints';
+import router from './router.js';
 
-export default endpoint.query({
+export default router.query({
   inject: {
     db: DbService,
     orders: decorated<OrderRepository>(Inject(ORDER_REPOSITORY)),
@@ -56,7 +60,7 @@ export default endpoint.query({
 ```
 
 Register a provider in the `providers` of the [router](./routers.md) that owns the endpoint, or
-export it from a module in that router's `imports`. A router made with another's `child()` has
+export it from a module in that router's `imports`. A subrouter has
 [its parent's](./what-flows-down.md#context) too.
 
 ## `injectOnRequest`: per-request values
@@ -75,14 +79,14 @@ injectOnRequest: {
 
 ## Per-endpoint guards, interceptors and decorators {#per-endpoint-decorators}
 
-`guards` and `interceptors` take what `@UseGuards()` and `@UseInterceptors()` take, classes or
+`guards` and `interceptors` take what [`@UseGuards()`](https://docs.nestjs.com/guards#binding-guards) and [`@UseInterceptors()`](https://docs.nestjs.com/interceptors#binding-interceptors) take, classes or
 instances, for one endpoint. `decorators` takes any other method decorator, applied to the
 endpoint's handler method, such as metadata a guard reads:
 
 ```ts
 import { SetMetadata } from '@nestjs/common';
 
-export default endpoint.mutation({
+export default router.mutation({
   guards: [AdminGuard],
   interceptors: [AuditInterceptor],
   decorators: [SetMetadata('audit', 'refund')],

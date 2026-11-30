@@ -29,8 +29,8 @@ one it is, and change nothing until the command finds its docs.
    they don't, stop: say the API needs a newer nestjs-endpoints before this refactor, and
    change nothing.
 1. **Take stock, starting at the root.** In the app module and where the app is created, note:
-   - how the root router is made: `NestjsEndpoints.forRoot({ router })`, or an
-     `EndpointRouter.create()` the app module imports, in its `imports` or from another file;
+   - the file that makes the root router with `router()`, and whether the app module gives it
+     to `NestjsEndpoints.forRoot({ router })` or lists it in its `imports`;
    - where clients are generated: `clients` in `forRoot`, or a `setupCodegen(app, { clients })`
      call in `main.ts`, in a script of its own, or in a file both share;
    - what `main.ts` sets on the app that changes its URLs: a global prefix, URI versioning.
@@ -41,9 +41,7 @@ one it is, and change nothing until the command finds its docs.
    - each service, the endpoints that use it, and whether it only forwards to the database or
      another client;
    - the reads that a browser, a probe or another system calls directly, which want `GET`;
-   - the guards, middleware and interceptors repeated per endpoint, and the statuses an
-     endpoint returns that its `output` doesn't declare. Declare each with the body the
-     endpoint sends now. A thrown exception, such as `NotFoundException`, stays thrown.
+   - the guards, middleware and interceptors repeated per endpoint.
 2. **Write the plan for the whole API, and show it before you edit anything.** It starts with
    the root (step 3), which every refactor moves to `forRoot`, whatever else stays as it is.
    Name every URL, every method and every generated-client call that changes: a read that
@@ -52,8 +50,8 @@ one it is, and change nothing until the command finds its docs.
    service goes into its endpoint when one endpoint uses it, or when it only forwards. A service
    several endpoints share for domain knowledge stays.
 3. **Start with the root.** The app module calls `NestjsEndpoints.forRoot` once, with:
-   - `router`: the options of the `EndpointRouter.create()` it replaces, with `rootDirectory`
-     relative to the app module, so that every URL stays as it is;
+   - `router`: the root router, imported from its file, and out of the app module's `imports`
+     if it was listed there. Leave its file where it is, so that every URL stays as it is;
    - `clients`: the list the `setupCodegen` call had, as a function that returns it, with the
      same output paths;
    - `generateClientsOnStart` only if the app generated under a condition other than the
@@ -65,14 +63,16 @@ one it is, and change nothing until the command finds its docs.
    `setupCodegen(app, { forceGenerate: true })`, only if `main.ts` sets a global prefix or
    versioning. Run the command, then the type-check of every project that imports a client.
    The root is done when the app module calls `NestjsEndpoints.forRoot` with `router`, and
-   `clients` if the app has any, imports no `EndpointRouter.create()`, and no `setupCodegen`
-   call is left outside such a script.
+   `clients` if the app has any, lists no router directly in its `imports`, and no
+   `setupCodegen` call is left outside such a script.
 4. **Work one router at a time.** Move and rename the files to their `$param` paths, change the
    schemas, add a `router.ts` with `context` where three or more endpoints share something, and
-   fold services in. A test that replaced a folded service with a mock, as with
-   `overrideProvider`, gets the same mock on what the endpoint injects now. Then regenerate the
-   clients, update every call site in the repository, and run the type-check and the tests
-   before you start the next router.
+   fold services in. A new `router.ts` is the `subrouter()` of the nearest `router.ts` above its
+   folder, and each endpoint file imports the nearest `router.ts` at or above it: fix those
+   imports in every file you add, move, or put under a new router. A test that replaced a
+   folded service with a mock, as with `overrideProvider`, gets the same mock on what the
+   endpoint injects now. Then regenerate the clients, update every call site in the repository,
+   and run the type-check and the tests before you start the next router.
 5. **Keep the behavior.** Status codes, error bodies and side effects stay as they were. A test
    that needs a different expected value, other than a URL or a call's shape, means the change
    altered behavior: undo it, and say so.

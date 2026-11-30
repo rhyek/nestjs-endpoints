@@ -27,9 +27,12 @@ async function bootstrap() {
     ],
     forceGenerate: true,
   });
-  // Its port in development, which test-react-query-client's `dev` page calls: see its ports.ts.
-  // The `dev` script sets PORT, moved into a worktree's own block when this checkout is one.
-  const port = process.env.PORT || 22521;
+  // Whoever runs the app gives it its port, from the repository's table of ports (ports.ts at its
+  // root): the `dev` script, and the React Query specs' setup.
+  const port = process.env.PORT;
+  if (!port) {
+    throw new Error('PORT is not set: run the app with its `dev` script, which sets it');
+  }
   await app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
   });
