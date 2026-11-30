@@ -221,10 +221,8 @@ export async function generateClients(
           });
         }
       } catch (err) {
-        // A failed build can leave the client's folder half written. Removing
-        // the wrapper makes the next run regenerate the client and report the
-        // error again.
-        await fs.rm(client.outputFile, { force: true });
+        // A build that fails writes nothing: the client on disk stays whole, the one its hash
+        // names, and a run whose inputs make another builds it again.
         throw failure(err);
       }
       return true;

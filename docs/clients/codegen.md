@@ -88,7 +88,7 @@ export class AppModule {}
 
 **As the app starts, in development.** The app writes its clients once it listens, so a page the
 new client reloads finds the API up. An app that never calls `listen()` writes none. A client
-that fails to be written is logged, and the app keeps running. A client is rewritten only when what it is generated from
+that fails to be written is logged, the client on disk stays as it was, and the app keeps running. A client is rewritten only when what it is generated from
 changed, such as an endpoint's schema or the client's own options, so under a dev server that
 [restarts on change](../guide/development.md), saving an endpoint file updates the client.
 

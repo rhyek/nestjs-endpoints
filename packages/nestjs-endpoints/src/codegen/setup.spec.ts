@@ -65,12 +65,8 @@ test('an unchanged client is not regenerated', async () => {
   expect(generate).toHaveBeenCalledTimes(1);
 });
 
-test('a failed build leaves no wrapper, so the next run fails again', async () => {
-  generate.mockImplementation(async ({ outputFile, hash }) => {
-    // Kubb writes its files before the build reports a plugin's error.
-    await writeClient(outputFile, hash);
-    throw new Error('a plugin failed');
-  });
+test('a failed build writes nothing, so the next run builds the client again', async () => {
+  generate.mockRejectedValue(new Error('a plugin failed'));
   await expect(run()).rejects.toThrow(/failed to generate the axios client .*: a plugin failed/);
   await expect(stat(outputFile)).rejects.toThrow(/ENOENT/);
   await expect(run()).rejects.toThrow(/a plugin failed/);

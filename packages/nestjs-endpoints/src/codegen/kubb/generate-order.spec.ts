@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Type } from '@nestjs/common';
@@ -6,36 +6,8 @@ import { z } from 'zod';
 import { clientSourceOf } from '../../../test/client-source';
 import { router } from '../../endpoint-router';
 import { generateClient, generateReactQueryClient } from './generate';
-import * as wrapperFile from './wrapper-file';
 
-// A dev server that watches a client's folder reloads the wrapper as soon as it changes: each
-// module it imports must already be there by then, the first time a client is written as every
-// time after.
-
-/** The relative imports of `source`, a wrapper at `outputFile`, that name no file. */
-async function missingImports(outputFile: string, source: string): Promise<string[]> {
-  const missing: string[] = [];
-  for (const [, specifier] of source.matchAll(/from '(\.[^']*)'/g)) {
-    const target = path.join(path.dirname(outputFile), specifier);
-    const found = await Promise.all(
-      ['.ts', '.tsx', ''].map((extension) =>
-        stat(target + extension).then(
-          (s) => s.isFile(),
-          () => false,
-        ),
-      ),
-    );
-    if (!found.includes(true)) {
-      missing.push(specifier);
-    }
-  }
-  return missing;
-}
-
-vi.mock('./wrapper-file', async (importOriginal) => {
-  const actual = await importOriginal<typeof wrapperFile>();
-  return { ...actual, writeWrapper: vi.fn(actual.writeWrapper) };
-});
+// What a build of a client leaves on disk, as a dev server that watches the folder sees it.
 
 let dir: string;
 beforeEach(async () => {
@@ -48,35 +20,6 @@ const endpoints = [
   r.query({ route: '/items/list', output: z.string(), handler: () => '' }),
   r.mutation({ route: '/items/add', input: z.object({ name: z.string() }), handler: () => null }),
 ];
-
-test.each([
-  ['fetch', 'client.ts'],
-  ['axios', 'client.ts'],
-  ['react-query', 'client.tsx'],
-] as const)(
-  'writes a %s client wrapper once every module it imports is written',
-  async (type, file) => {
-    const source = await clientSourceOf(endpoints);
-    const outputFile = path.join(dir, file);
-    const seen: string[][] = [];
-    vi.mocked(wrapperFile.writeWrapper).mockImplementation(async (at, wrapper) => {
-      seen.push(await missingImports(at, wrapper));
-      const actual = await vi.importActual<typeof wrapperFile>('./wrapper-file');
-      await actual.writeWrapper(at, wrapper);
-    });
-    const generate = () =>
-      type === 'react-query'
-        ? generateReactQueryClient({ ...source, outputFile, hash: 'x' })
-        : generateClient({ ...source, transport: type, outputFile, hash: 'x' });
-
-    await generate();
-    await generate();
-
-    // The wrapper is written by itself, after the build: never with a module it imports missing.
-    expect(seen).toEqual([[], []]);
-  },
-  60_000,
-);
 
 // Linux's inotify loses a folder that is deleted and made again: a dev server that watches it
 // then keeps serving the modules it held before. A build whose client has no queries, between
@@ -134,3 +77,84 @@ test('writes each file it changes whole, and leaves nothing of the writing behin
   const all = await readdir(dir, { recursive: true });
   expect(all.filter((file) => file.endsWith('.tmp'))).toEqual([]);
 }, 60_000);
+
+/** Every file under `dir`, by its path from it, with what it holds and which file it is. */
+async function snapshot(): Promise<Record<string, { content: string; inode: number }>> {
+  const files = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((entry) =>
+    entry.isFile(),
+  );
+  const entries = await Promise.all(
+    files.map(async (entry) => {
+      const file = path.join(entry.parentPath, entry.name);
+      return [
+        path.relative(dir, file),
+        { content: await readFile(file, 'utf8'), inode: (await stat(file)).ino },
+      ] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
+}
+
+// A build that fails writes nothing: the app keeps importing the client an earlier build wrote,
+// whole, and a build that succeeds after it writes its own.
+test('a build that fails leaves the client as it was, and the next one writes', async () => {
+  const outputFile = path.join(dir, 'client.tsx');
+  const generate = async (
+    of: Type[],
+    options?: Parameters<typeof generateReactQueryClient>[0]['options'],
+  ) => generateReactQueryClient({ ...(await clientSourceOf(of)), outputFile, options, hash: 'x' });
+  await generate(endpoints);
+  const before = await snapshot();
+
+  // A resolver of the user's that names a hook's file after no operation fails the build.
+  const failing = {
+    resolver: {
+      file: {
+        baseName: ({ name, extname }: { name: string; extname: string }) =>
+          `hook-${name}${extname}`,
+      },
+    },
+  };
+  const added = [
+    ...endpoints,
+    r.query({ route: '/items/count', output: z.number(), handler: () => 0 }),
+  ];
+  await expect(generate(added, failing as never)).rejects.toThrow('Build failed with 1 error');
+
+  expect(await snapshot()).toEqual(before);
+  await generate(added);
+  expect(await readFile(outputFile, 'utf8')).toContain('itemsCount');
+}, 60_000);
+
+// The module `customOptions` names may be outside the generated folder, by a relative path or an
+// absolute one. The React Query plugin scaffolds only a module inside the folder it writes to,
+// so one outside it is the user's to write, and a build never touches it.
+test.each([
+  ['a relative path', '../outside/hook-options'],
+  ['an absolute path', 'ABSOLUTE'],
+])(
+  'a customOptions module outside the folder, by %s, is never written or touched',
+  async (_, given) => {
+    const file = path.join(dir, 'outside', 'hook-options.ts');
+    const importPath = given === 'ABSOLUTE' ? path.join(dir, 'outside', 'hook-options') : given;
+    const outputFile = path.join(dir, 'client.tsx');
+    const generate = async () =>
+      generateReactQueryClient({
+        ...(await clientSourceOf(endpoints)),
+        outputFile,
+        options: { customOptions: { importPath } },
+        hash: 'x',
+      });
+
+    await generate();
+    await expect(stat(file)).rejects.toThrow(/ENOENT/);
+
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, '// mine');
+    const mine = (await stat(file)).ino;
+    await generate();
+    expect(await readFile(file, 'utf8')).toBe('// mine');
+    expect((await stat(file)).ino).toBe(mine);
+  },
+  60_000,
+);

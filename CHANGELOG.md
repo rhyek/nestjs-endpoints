@@ -19,6 +19,7 @@
 
 ### Fixes
 
+- **A client that fails to generate stays as it was on disk**, so the app that imports it keeps building until a generation succeeds.
 - **An app writes its clients once it listens**, so a page the new client reloads finds the API up; an app that never calls `listen()` writes none. See [When they are written](docs/clients/codegen.md#when-they-are-written).
 - **A generated client's methods and React Query hooks show the endpoint's route, summary and description on hover.**
 - **The headers of a call's `options` are sent**, over the client's own. See [Per-call options](docs/clients/calls.md#per-call-options).

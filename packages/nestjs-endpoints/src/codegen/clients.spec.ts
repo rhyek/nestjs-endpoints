@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -170,9 +170,9 @@ test('forced, removes nothing of a client before its build', async () => {
 // Kubb's build throws one AggregateError for every plugin that failed, whose own message only
 // counts them.
 describe('a build that fails', () => {
+  // A build that fails writes nothing.
   const failing = (...messages: string[]) => {
-    generate.mockImplementation(async ({ outputFile, hash }) => {
-      await writeFile(outputFile, hashHeader(hash) + 'export {};\n');
+    generate.mockImplementation(async () => {
       throw new AggregateError(
         messages.map((message) => new Error(message)),
         `Build failed with ${messages.length} error(s)`,
@@ -182,10 +182,14 @@ describe('a build that fails', () => {
   const prefix = () =>
     `the caller: failed to generate the axios client "${path.join(dir, 'a.ts')}": `;
 
-  test('removes the wrapper it wrote, so the next run builds it again', async () => {
+  test('leaves the client an earlier build wrote as it was, and the next run builds it again', async () => {
+    const earlier = hashHeader('earlier') + 'export {};\n';
+    await writeFile(path.join(dir, 'a.ts'), earlier);
     failing('a plugin failed');
     await expect(run([axios('a.ts')])).rejects.toThrow(prefix());
-    expect(existsSync(path.join(dir, 'a.ts'))).toBe(false);
+    expect(readFileSync(path.join(dir, 'a.ts'), 'utf8')).toBe(earlier);
+    await expect(run([axios('a.ts')])).rejects.toThrow(prefix());
+    expect(generate).toHaveBeenCalledTimes(2);
   });
 
   test("names each plugin's own error", async () => {

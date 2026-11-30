@@ -1,7 +1,6 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { adapterOas } from '@kubb/adapter-oas';
-import { createKubb, createStorage, fsStorage, type UserConfig } from '@kubb/core';
+import { createKubb, memoryStorage, type UserConfig } from '@kubb/core';
 import { addTemplate, ast, defineExtension, defineTemplate, injectFile } from '@kubb/kit';
 import { parserTs, parserTsx } from '@kubb/parser-ts';
 import { pluginAxios } from '@kubb/plugin-axios';
@@ -15,6 +14,7 @@ import type { SharedSchemas } from '../../shared-schemas';
 import type { OpenApiDocument } from '../document';
 import { hashHeader } from '../hash';
 import { hookName } from './buckets';
+import { builtModules, writeClient } from './client-files';
 import { reactQueryKinds } from './operation-kind';
 import { queryKeyWithHeaders } from './query-key';
 import { buildSchemasModuleSource, collectRequestSchemas } from './request-schemas';
@@ -25,7 +25,6 @@ import {
   type OperationTypeNames,
 } from './type-names';
 import { buildWrapperSource, type ReactLayer, type Transport, type TreeImports } from './wrapper';
-import { writeAtomically, writeWrapper } from './wrapper-file';
 
 /**
  * Options forwarded to `@kubb/plugin-react-query` (the public `options` field on
@@ -191,8 +190,7 @@ const template = (name: string) =>
  * the modules in `files` (into the output dir: the package's fixed modules,
  * copies of its templates whose imports Kubb's parser prints again, and, for
  * react-query, `schemas.ts`), and the source of the namespaced wrapper, which
- * it hands to `wrapper`: the build writes its files in parallel, and the
- * wrapper is written once they all are (`runKubbBuild`).
+ * it hands to `wrapper`, to be written after them (`writeClient`).
  */
 function emitPlugin(params: {
   name: string;
@@ -259,28 +257,9 @@ function emitPlugin(params: {
 }
 
 /**
- * Kubb's storage on disk, with each file written whole (`writeAtomically`): the build writes its
- * files in parallel while a dev server may be reading them.
- */
-const wholeFileStorage = createStorage(() => {
-  const disk = fsStorage();
-  return {
-    name: 'fs-whole-files',
-    readItem: (key) => disk.readItem(key),
-    writeItem: (key, value) => writeAtomically(path.resolve(key), value),
-    removeItem: (key) => disk.removeItem(key),
-    readKeys: (base) => disk.readKeys(base),
-    empty: (base) => disk.empty(base),
-  };
-});
-
-/**
- * Run one Kubb generation pass into the directory beside `outputFile`
- * (`generated/axios-client/` for `generated/axios-client.ts`), with the
- * wrapper itself at `outputFile`. `root` is the cwd (where the consumer's
- * `outputFile` lives, e.g. `process.cwd() + '/generated/...'`) so Kubb writes
- * the tree exactly at the output directory with no duplicated, cwd-relative
- * copy.
+ * Build a client in memory, the folder beside `outputFile` (`generated/axios-client/` for
+ * `generated/axios-client.ts`) and the wrapper at `outputFile`, and write it (`writeClient`). A
+ * build that fails writes nothing: the client on disk stays the one an earlier build wrote.
  */
 async function runKubbBuild(params: {
   name: string;
@@ -293,8 +272,8 @@ async function runKubbBuild(params: {
   files: ModuleFile[];
   /** Files a plugin writes when they are missing, and leaves to the user after that. */
   userFiles?: string[];
-  /** Files a plugin writes that the client doesn't use, removed with what earlier builds left. */
-  strayFiles?: string[];
+  /** Files a plugin makes that the client doesn't import. */
+  unused?: string[];
   wrapperSource: WrapperSource;
   hash: string;
   /** What the request functions send through, whose runtime the wrapper builds its clients from. */
@@ -308,7 +287,7 @@ async function runKubbBuild(params: {
     outputFile,
     files,
     userFiles = [],
-    strayFiles = [],
+    unused = [],
     wrapperSource,
     hash,
     transport,
@@ -316,9 +295,10 @@ async function runKubbBuild(params: {
   } = params;
   const outDir = stripExtension(outputFile);
   let wrapper: string | undefined;
+  const storage = memoryStorage();
   const build = createKubb({
     root: process.cwd(),
-    storage: wholeFileStorage(),
+    storage,
     input: document,
     // An integer travels as a JSON number. The document is the one codegen builds, not validated again.
     adapter: adapterOas({ integerType: 'number', validate: false }),
@@ -326,9 +306,7 @@ async function runKubbBuild(params: {
     parsers: [parserTs(), parserTsx()],
     output: {
       path: outDir,
-      // Kubb writes a file only when its content changed, unless it emptied the folder first:
-      // a module that stays the same is then left alone, for whatever watches the folder. The
-      // files a build no longer writes are removed below.
+      // The build writes to memory, which holds nothing of an earlier one.
       clean: false,
       // Emit verbatim — no formatter/linter dependency, deterministic output.
       format: false,
@@ -357,59 +335,28 @@ async function runKubbBuild(params: {
   });
   // The build releases what it holds once it has run, whether it failed or not: the app keeps
   // running after it.
-  const { files: written } = await build.build();
-  // The wrapper is the last file to change: a dev server that watches the folder sees it only
-  // once every module it imports is there. What earlier builds left goes after it, as the
-  // wrapper it replaced may still import it.
-  await writeWrapper(outputFile, wrapper!);
-  const strays = new Set(strayFiles.map((file) => path.resolve(file)));
-  await removeOthers(
-    outDir,
-    new Set(
-      [...written.map((file) => file.path), ...userFiles]
-        .map((file) => path.resolve(file))
-        .filter((file) => !strays.has(file)),
-    ),
-  );
+  await build.build();
+  const users = userFiles.map((file) => path.resolve(file));
+  await writeClient({
+    outDir: path.resolve(outDir),
+    outputFile: path.resolve(outputFile),
+    wrapper: wrapper!,
+    modules: await builtModules(storage, outDir, users),
+    userFiles: users,
+    unused: unused.map((file) => path.resolve(file)),
+    isLayoutFolder,
+  });
 }
 
 /**
  * Whether `folder`, a path from the generated folder, is one of the layout's own: a folder of the
- * request functions or of the hooks, or Kubb's runtime and what is in it. It is kept, empty or
- * not: a dev server that watches a folder deleted and made again can lose track of it, and keep
- * serving the modules it held before, as Linux's inotify does.
+ * request functions or of the hooks, or Kubb's runtime and what is in it.
  */
 const isLayoutFolder = (folder: string) =>
   folder === CLIENTS_DIR ||
   folder === HOOKS_DIR ||
   folder === RUNTIME_DIR ||
   folder.startsWith(`${RUNTIME_DIR}${path.sep}`);
-
-/**
- * Removes the files under `directory` that are not among `kept`, which are absolute paths: what
- * an earlier build left. Then the folders that leaves empty, but for the layout's own.
- */
-async function removeOthers(directory: string, kept: ReadonlySet<string>): Promise<void> {
-  const entries = await fs.readdir(directory, { recursive: true, withFileTypes: true });
-  await Promise.all(
-    entries
-      .filter((entry) => entry.isFile())
-      .map((entry) => path.resolve(entry.parentPath, entry.name))
-      .filter((file) => !kept.has(file))
-      .map((file) => fs.rm(file, { force: true })),
-  );
-  // The deepest first, so a folder whose only entries were empty folders goes too.
-  const folders = entries
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => path.resolve(entry.parentPath, entry.name))
-    .filter((folder) => !isLayoutFolder(path.relative(directory, folder)))
-    .sort((a, b) => b.split(path.sep).length - a.split(path.sep).length);
-  for (const folder of folders) {
-    if ((await fs.readdir(folder)).length === 0) {
-      await fs.rmdir(folder);
-    }
-  }
-}
 
 /** Whether `customOptions.importPath` names a file, by a relative or an absolute path, and not a package. */
 function isLocalModule(importPath: string): boolean {
@@ -423,20 +370,20 @@ function moduleFile(folder: string, importPath: string): string {
 
 /**
  * The files of the module `customOptions` names: the user's, when it is a file of theirs, from
- * the generated folder; and, when it is a package, the one the plugin writes in its place from
+ * the generated folder; and, when it is a package, the one the plugin makes in its place from
  * the folder of the hooks, which the hooks don't import.
  */
 function customOptionsFiles(
   outDir: string,
   customOptions: ReactQueryPluginOptions['customOptions'],
-): { userFiles: string[]; strayFiles: string[] } {
+): { userFiles: string[]; unused: string[] } {
   if (!customOptions) {
-    return { userFiles: [], strayFiles: [] };
+    return { userFiles: [], unused: [] };
   }
   const { importPath } = customOptions;
   return isLocalModule(importPath)
-    ? { userFiles: [moduleFile(outDir, importPath)], strayFiles: [] }
-    : { userFiles: [], strayFiles: [moduleFile(path.join(outDir, HOOKS_DIR), importPath)] };
+    ? { userFiles: [moduleFile(outDir, importPath)], unused: [] }
+    : { userFiles: [], unused: [moduleFile(path.join(outDir, HOOKS_DIR), importPath)] };
 }
 
 /**
