@@ -123,13 +123,30 @@ async function apiUp() {
 }
 
 /**
- * The client, once it is what `expected` asserts. The API writes it once it listens, a moment
- * after it starts, or a start of its own the dev server made before may have written it already:
- * what is on disk is waited for, not what the API printed.
+ * The client once no write of it is under way: two reads a moment apart that are the same, with
+ * none of the files a write leaves until it is done. A build writes the client's files one by
+ * one, each to a file beside it renamed over it, then the wrapper, then removes what earlier
+ * builds left.
+ */
+async function settledClient(): Promise<Record<string, ClientFile>> {
+  return vi.waitFor(async () => {
+    const first = await sandbox.client();
+    await sleep(300);
+    const second = await sandbox.client();
+    expect(Object.keys(second).filter((file) => file.endsWith('.tmp'))).toEqual([]);
+    expect(second).toEqual(first);
+    return second;
+  }, WAIT);
+}
+
+/**
+ * The client, once it is what `expected` asserts, and no write of it is under way. The API
+ * writes it once it listens, a moment after it starts, or a start of its own the dev server made
+ * before may have written it already: what is on disk is waited for, not what the API printed.
  */
 async function writtenClient(expected: (client: Record<string, ClientFile>) => void) {
   return vi.waitFor(async () => {
-    const client = await sandbox.client();
+    const client = await settledClient();
     expected(client);
     return client;
   }, WAIT);
@@ -394,7 +411,7 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     expect(errorsSince(api!, apiMark)).toEqual([]);
     expect(plain(api!.since(apiMark))).toContain(LIST_SERVES_NOTHING);
     expect(await post('fruits/list')).toBe(404);
-    expect(await sandbox.client()).toEqual(client);
+    expect(await settledClient()).toEqual(client);
     passed(await sandbox.typecheck('api'));
     await browser!.load();
     expect(await browser!.heading()).toBe('Home');
@@ -413,7 +430,7 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     expect(plain(api!.since(apiMark))).toContain(LIST_SERVES_NOTHING);
     expect(plain(api!.output())).not.toContain("shouldn't run");
     expect(await post('fruits/list')).toBe(404);
-    expect(await sandbox.client()).toEqual(client);
+    expect(await settledClient()).toEqual(client);
     passed(await sandbox.typecheck('api'));
     await browser!.load();
     expect(browser!.errors()).toEqual([]);
@@ -570,7 +587,7 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     expect(errorsSince(api!, apiMark)).toEqual([]);
     expect(plain(api!.since(apiMark))).not.toContain('Generated');
     // Their contents, and when each was written.
-    expect(await sandbox.client()).toEqual(client);
+    expect(await settledClient()).toEqual(client);
     await pageLists(['cherry is red', 'plum is purple', 'pear is green']);
   });
 
@@ -627,7 +644,7 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     passed(await sandbox.typecheck('web'));
     // The API restarted, so its list is the first three again.
     await pageLists(APPLES);
-    client = await sandbox.client();
+    client = await settledClient();
   });
 
   test('the endpoint files are deleted: they leave the client, with their namespace', async () => {
@@ -770,7 +787,7 @@ describe(`a developer's first day, with ${runner.name}`, () => {
 
     expect(errorsSince(api!, 0)).toEqual([]);
     expect(await greetings('shared')).toHaveLength(3);
-    expect(await sandbox.client()).toEqual(client);
+    expect(await settledClient()).toEqual(client);
     await pageLists([...GREETINGS, 'hello, linus']);
   });
 
