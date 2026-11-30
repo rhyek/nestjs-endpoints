@@ -109,11 +109,8 @@ const STARTED = 'Nest application successfully started';
 const CHANGE_DETECTED = runner.changeDetected;
 const starts = () => plain(api!.output()).split(STARTED).length - 1;
 
-/** Where in the API's output its latest start began. */
-let startMark = 0;
-
 /** What the API prints once it has written the web app's client. */
-const GENERATED = 'Generated the react-query client';
+const GENERATED = 'Generated the react-query client ../web/src/api-client.tsx';
 
 /**
  * Waits until the API accepts a connection. NestJS prints `STARTED` once the app is initialized,
@@ -126,14 +123,16 @@ async function apiUp() {
 }
 
 /**
- * The client, once the API has written it since it last started. The API writes it once it
- * listens: a moment after it starts.
+ * The client, once it is what `expected` asserts. The API writes it once it listens, a moment
+ * after it starts, or a start of its own the dev server made before may have written it already:
+ * what is on disk is waited for, not what the API printed.
  */
-async function writtenClient() {
-  await vi.waitFor(() => {
-    expect(plain(api!.since(startMark))).toContain(GENERATED);
+async function writtenClient(expected: (client: Record<string, ClientFile>) => void) {
+  return vi.waitFor(async () => {
+    const client = await sandbox.client();
+    expected(client);
+    return client;
   }, WAIT);
-  return sandbox.client();
 }
 
 /**
@@ -155,7 +154,6 @@ function settled() {
  */
 async function apiRestartsAfter(change: () => Promise<unknown>) {
   const before = starts();
-  startMark = api!.mark();
   await change();
   for (let attempt = 1; ; attempt++) {
     try {
@@ -227,7 +225,6 @@ async function libraryBuildsAfter(change: () => Promise<unknown>) {
 async function restartApi() {
   await api!.stop();
   api = sandbox.startScript('api', 'start:dev', [], { PORT: String(API_PORT) });
-  startMark = 0;
   await vi.waitFor(() => {
     expect(starts(), plain(api!.output())).toBe(1);
   }, WAIT);
@@ -351,16 +348,19 @@ describe(`a developer's first day, with ${runner.name}`, () => {
 
   test('the API starts with no endpoint, says so, and writes the client all the same', async () => {
     api = sandbox.startScript('api', 'start:dev', [], { PORT: String(API_PORT) });
-    startMark = 0;
     await vi.waitFor(() => {
       expect(starts(), plain(api!.output())).toBe(1);
     }, WAIT);
     await apiUp();
-    client = await writtenClient();
+    client = await writtenClient((written) => {
+      expect(Object.keys(written)).toContain(CLIENT);
+      expect(written[CLIENT].content).toContain('export const ApiClientProvider =');
+    });
 
+    // The API prints that it wrote the client once it has.
+    await vi.waitFor(() => expect(plain(api!.output())).toContain(GENERATED), WAIT);
     const output = plain(api.output());
     expect(output).toMatch(/WARN \[nestjs-endpoints\] No endpoint files found in src\/endpoints\./);
-    expect(output).toContain('Generated the react-query client ../web/src/api-client.tsx');
     expect(errorsSince(api, 0)).toEqual([]);
     expect(Object.keys(client)).toContain(CLIENT);
     expect(client[CLIENT].content).toContain('export const ApiClientProvider =');
@@ -430,9 +430,10 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     expect(errorsSince(api!, apiMark)).toEqual([]);
     expect(plain(api!.since(apiMark))).not.toContain('serves nothing');
     expect(await post('fruits/list')).toBe(200);
-    const next = await writtenClient();
-    expect(contentsOf(next)).not.toEqual(contentsOf(client));
-    expect(next[CLIENT].content).toContain('useFruitsList');
+    const next = await writtenClient((written) => {
+      expect(contentsOf(written)).not.toEqual(contentsOf(client));
+      expect(written[CLIENT].content).toContain('useFruitsList');
+    });
     client = next;
     clientWithList = contentsOf(next);
     passed(await sandbox.typecheck('api'));
@@ -474,8 +475,9 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     );
 
     passed(await sandbox.typecheck('web'));
-    client = await writtenClient();
-    expect(contentsOf(client)).toEqual(clientWithList);
+    client = await writtenClient((written) => {
+      expect(contentsOf(written)).toEqual(clientWithList);
+    });
     await pageLists(APPLES);
   });
 
@@ -488,9 +490,10 @@ describe(`a developer's first day, with ${runner.name}`, () => {
 
     expect(errorsSince(api!, apiMark)).toEqual([]);
     expect((await fetch(`${API}/health`)).status).toBe(200);
-    client = await writtenClient();
-    expect(contentsOf(client)).not.toEqual(before);
-    expect(client[CLIENT].content).toContain('useHealth');
+    client = await writtenClient((written) => {
+      expect(contentsOf(written)).not.toEqual(before);
+      expect(written[CLIENT].content).toContain('useHealth');
+    });
     // The dev server sends the open page the new client as a hot update, and does not reload it.
     await vi.waitFor(() => {
       expect(plain(web!.since(webMark))).toMatch(/hmr update .*\/src\/api-client\.tsx/);
@@ -526,9 +529,10 @@ describe(`a developer's first day, with ${runner.name}`, () => {
 
     expect(errorsSince(api!, apiMark)).toEqual([]);
     expect(await post('fruits/list')).toBe(200);
-    const next = await writtenClient();
-    expect(contentsOf(next)).not.toEqual(clientWithList);
-    expect(next[CLIENT].content).toMatch(/fruits: \{\s+(?:\/\*\*[\s\S]*?\*\/\s+)?list: /);
+    const next = await writtenClient((written) => {
+      expect(contentsOf(written)).not.toEqual(clientWithList);
+      expect(written[CLIENT].content).toMatch(/fruits: \{\s+(?:\/\*\*[\s\S]*?\*\/\s+)?list: /);
+    });
     client = next;
     passed(await sandbox.typecheck('api'));
     failedWith(await sandbox.typecheck('web'), /Property 'useFruitsList' does not exist on type/);
@@ -580,8 +584,9 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     });
 
     expect(errorsSince(api!, apiMark)).toEqual([]);
-    const next = await writtenClient();
-    expect(next[CLIENT].content).toContain('useAdd');
+    const next = await writtenClient((written) => {
+      expect(written[CLIENT].content).toContain('useAdd');
+    });
     client = next;
     passed(await sandbox.typecheck('api'));
     await sandbox.write(HOME_PAGE, addingHomePage({ color: 'colour' }));
@@ -637,9 +642,10 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     passed(await sandbox.typecheck('api'));
     expect(await post('fruits/all')).toBe(404);
     expect(await post('fruits/add')).toBe(404);
-    const next = await writtenClient();
-    expect(contentsOf(next)).not.toEqual(contentsOf(client));
-    expect(Object.values(contentsOf(next)).join('\n')).not.toMatch(/fruits|Fruits/);
+    const next = await writtenClient((written) => {
+      expect(contentsOf(written)).not.toEqual(contentsOf(client));
+      expect(Object.values(contentsOf(written)).join('\n')).not.toMatch(/fruits|Fruits/);
+    });
     client = next;
     failedWith(await sandbox.typecheck('web'), /Property 'fruits' does not exist on type/);
     // The page still asks the client for what it no longer has.
@@ -700,9 +706,10 @@ describe(`a developer's first day, with ${runner.name}`, () => {
       { name: 'ada', text: 'hello, ada' },
       { name: 'grace', text: 'hello, grace' },
     ]);
-    const next = await writtenClient();
-    expect(contentsOf(next)).not.toEqual(contentsOf(client));
-    expect(Object.values(contentsOf(next)).join('\n')).toContain('/shared/greetings');
+    const next = await writtenClient((written) => {
+      expect(contentsOf(written)).not.toEqual(contentsOf(client));
+      expect(Object.values(contentsOf(written)).join('\n')).toContain('/shared/greetings');
+    });
     client = next;
     passed(await sandbox.typecheck('web'));
   });
@@ -735,9 +742,10 @@ describe(`a developer's first day, with ${runner.name}`, () => {
 
     expect(errorsSince(api!, 0)).toEqual([]);
     expect(await post('shared/farewell')).toBe(200);
-    const next = await writtenClient();
-    expect(contentsOf(next)).not.toEqual(contentsOf(client));
-    expect(Object.values(contentsOf(next)).join('\n')).toContain('/shared/farewell');
+    const next = await writtenClient((written) => {
+      expect(contentsOf(written)).not.toEqual(contentsOf(client));
+      expect(Object.values(contentsOf(written)).join('\n')).toContain('/shared/farewell');
+    });
     client = next;
     passed(await sandbox.typecheck('web'));
     await pageLists(GREETINGS);
@@ -787,8 +795,9 @@ describe(`a developer's first day, with ${runner.name}`, () => {
 
     expect(errorsSince(api!, 0)).toEqual([]);
     expect(await post('shared/farewell')).toBe(404);
-    const next = await writtenClient();
-    expect(Object.values(contentsOf(next)).join('\n')).not.toMatch(/farewell|Farewell/);
+    const next = await writtenClient((written) => {
+      expect(Object.values(contentsOf(written)).join('\n')).not.toMatch(/farewell|Farewell/);
+    });
     client = next;
     passed(await sandbox.typecheck('web'));
     await pageLists([...GREETINGS, 'hello, linus']);
@@ -805,9 +814,11 @@ describe(`a developer's first day, with ${runner.name}`, () => {
     expect(errorsSince(api!, apiMark)).toEqual([]);
     expect(await post('shared/greetings')).toBe(404);
     expect(await greetings('common')).toHaveLength(3);
-    const next = Object.values(contentsOf(await writtenClient())).join('\n');
-    expect(next).toContain('/common/greetings');
-    expect(next).not.toContain('/shared/greetings');
+    await writtenClient((written) => {
+      const next = Object.values(contentsOf(written)).join('\n');
+      expect(next).toContain('/common/greetings');
+      expect(next).not.toContain('/shared/greetings');
+    });
     // The hook is named for where the endpoint is now, in the library's namespace still.
     failedWith(await sandbox.typecheck('web'), /Property 'useGreetings' does not exist on type/);
   });
