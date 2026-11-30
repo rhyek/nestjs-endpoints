@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Storage } from '@kubb/core';
 
 /**
@@ -10,6 +11,13 @@ import type { Storage } from '@kubb/core';
  * until that wrapper is replaced. A build makes the whole client first, in memory, and
  * `writeClient` puts it on disk in that order.
  */
+
+/**
+ * How long the wrapper waits, once modules it imports were replaced, for a watcher of the folder
+ * to have reported them: longer than the 100 ms chokidar takes to tell a file renamed over
+ * another from one removed.
+ */
+export const WATCHER_SETTLE_MS = 200;
 
 /** A client a build made, to be written. Every path is absolute. */
 export type BuiltClient = {
@@ -84,13 +92,19 @@ export async function writeClient(client: BuiltClient): Promise<void> {
   );
   // The modules that are new first: a module the wrapper on disk imports already may change to
   // import one of them.
-  for (const files of [
-    changed.filter((file) => current.get(file) === undefined),
-    changed.filter((file) => current.get(file) !== undefined),
-  ]) {
+  const added = changed.filter((file) => current.get(file) === undefined);
+  const replaced = changed.filter((file) => current.get(file) !== undefined);
+  for (const files of [added, replaced]) {
     await Promise.all(files.map((file) => writeWhole(file, modules.get(file)!)));
   }
   if ((await fs.readFile(outputFile, 'utf8').catch(() => undefined)) !== wrapper) {
+    // A dev server reads a module it has not served yet from disk as the wrapper imports it, but
+    // serves one it has until its watcher reports the change. Its watcher reports a file
+    // replaced by a rename once it has made sure the file is back (chokidar, in Vite, waits up
+    // to 100 ms to tell a change from a removal): the wrapper changes only after that.
+    if (replaced.length) {
+      await sleep(WATCHER_SETTLE_MS);
+    }
     await writeWhole(outputFile, wrapper);
   }
   await removeOthers(outDir, new Set([...kept, ...userFiles]), isLayoutFolder);

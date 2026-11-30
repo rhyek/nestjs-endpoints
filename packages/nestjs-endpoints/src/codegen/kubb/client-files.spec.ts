@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { memoryStorage } from '@kubb/core';
-import { builtModules, type BuiltClient, writeClient } from './client-files';
+import { builtModules, type BuiltClient, WATCHER_SETTLE_MS, writeClient } from './client-files';
 
 // What a watcher of a client's folder sees as a build writes it: each file whole, the modules
 // before the wrapper that imports them, and what an earlier build left removed only after it.
@@ -173,5 +173,43 @@ describe('builtModules', () => {
       [at('client/empty.ts')]: 'export {};\n',
       [outside]: '// TODO\n',
     });
+  });
+});
+
+describe('the wait before the wrapper', () => {
+  /** When each file was renamed into place, in ms, by its path from `dir`. */
+  async function renamedAt(build: () => Promise<void>): Promise<Record<string, number>> {
+    const times: Record<string, number> = {};
+    const rename = vi.mocked(fs.rename);
+    const actual = (await vi.importActual<{ default: typeof fs }>('node:fs/promises')).default;
+    rename.mockImplementation(async (from, to) => {
+      await actual.rename(from, to);
+      times[path.relative(dir, String(to))] = performance.now();
+    });
+    try {
+      await build();
+    } finally {
+      rename.mockImplementation(actual.rename);
+    }
+    return times;
+  }
+
+  test('is the settle interval, after a module the wrapper imports was replaced', async () => {
+    await writeClient(client({ 'client/a.ts': 'a' }));
+    const times = await renamedAt(() =>
+      writeClient(client({ 'client/a.ts': 'a2' }, 'export const x = 1;\n')),
+    );
+
+    // A timer may fire up to a millisecond early.
+    expect(times['client.ts'] - times['client/a.ts']).toBeGreaterThanOrEqual(WATCHER_SETTLE_MS - 1);
+  });
+
+  test('is none when no module the wrapper imports was replaced', async () => {
+    await writeClient(client({ 'client/a.ts': 'a' }));
+    const started = performance.now();
+    await writeClient(client({ 'client/a.ts': 'a', 'client/b.ts': 'b' }, 'export const x = 1;\n'));
+
+    expect(performance.now() - started).toBeLessThan(WATCHER_SETTLE_MS);
+    expect(await read('client.ts')).toBe('export const x = 1;\n');
   });
 });
