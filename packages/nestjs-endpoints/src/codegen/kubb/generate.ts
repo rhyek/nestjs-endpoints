@@ -50,6 +50,8 @@ type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 const TYPES_FILE = 'types.ts';
 const CLIENTS_DIR = 'clients';
 const HOOKS_DIR = 'hooks';
+// Kubb's runtime, and whatever folders it writes inside it.
+const RUNTIME_DIR = '.kubb';
 const KIND_MODULES: Record<EndpointKind, string> = { query: 'queries', mutation: 'mutations' };
 const KIND_RUNTIMES: Record<EndpointKind, string> = {
   query: 'query-client',
@@ -76,7 +78,7 @@ function treeImports(outputFile: string, transport: Transport): TreeImports {
     clients: byKind(CLIENTS_DIR),
     hooks: byKind(HOOKS_DIR),
     types: `${dir}/types`,
-    runtime: `${dir}/.kubb/client`,
+    runtime: `${dir}/${RUNTIME_DIR}/client`,
     kindRuntimes: {
       query: `${dir}/${KIND_RUNTIMES.query}`,
       mutation: `${dir}/${KIND_RUNTIMES.mutation}`,
@@ -355,8 +357,20 @@ async function runKubbBuild(params: {
 }
 
 /**
+ * Whether `folder`, a path from the generated folder, is one of the layout's own: a folder of the
+ * request functions or of the hooks, or Kubb's runtime and what is in it. It is kept, empty or
+ * not: a dev server that watches a folder deleted and made again can lose track of it, and keep
+ * serving the modules it held before, as Linux's inotify does.
+ */
+const isLayoutFolder = (folder: string) =>
+  folder === CLIENTS_DIR ||
+  folder === HOOKS_DIR ||
+  folder === RUNTIME_DIR ||
+  folder.startsWith(`${RUNTIME_DIR}${path.sep}`);
+
+/**
  * Removes the files under `directory` that are not among `kept`, which are absolute paths: what
- * an earlier build left. Then the folders that leaves empty.
+ * an earlier build left. Then the folders that leaves empty, but for the layout's own.
  */
 async function removeOthers(directory: string, kept: ReadonlySet<string>): Promise<void> {
   const entries = await fs.readdir(directory, { recursive: true, withFileTypes: true });
@@ -371,6 +385,7 @@ async function removeOthers(directory: string, kept: ReadonlySet<string>): Promi
   const folders = entries
     .filter((entry) => entry.isDirectory())
     .map((entry) => path.resolve(entry.parentPath, entry.name))
+    .filter((folder) => !isLayoutFolder(path.relative(directory, folder)))
     .sort((a, b) => b.split(path.sep).length - a.split(path.sep).length);
   for (const folder of folders) {
     if ((await fs.readdir(folder)).length === 0) {

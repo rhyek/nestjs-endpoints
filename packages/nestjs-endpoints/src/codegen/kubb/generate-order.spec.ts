@@ -76,3 +76,33 @@ test.each([
   },
   60_000,
 );
+
+// Linux's inotify loses a folder that is deleted and made again: a dev server that watches it
+// then keeps serving the modules it held before. A build whose client has no queries, between
+// two that have some, leaves the folders of the request functions and of the hooks in place.
+test.each(['fetch', 'react-query'] as const)(
+  'a %s client keeps the folders of its layout, emptied and filled again',
+  async (type) => {
+    const outputFile = path.join(dir, type === 'react-query' ? 'client.tsx' : 'client.ts');
+    const generate = async (of: typeof endpoints) => {
+      const source = await clientSourceOf(of);
+      await (type === 'react-query'
+        ? generateReactQueryClient({ ...source, outputFile, hash: 'x' })
+        : generateClient({ ...source, transport: type, outputFile, hash: 'x' }));
+    };
+    const folders = type === 'react-query' ? ['clients', 'hooks'] : ['clients'];
+    const inodes = () =>
+      Promise.all(
+        folders.map((folder) => stat(path.join(dir, 'client', folder)).then((s) => s.ino)),
+      );
+
+    await generate(endpoints);
+    const first = await inodes();
+    await generate([]);
+    // Still there, and the same folders.
+    expect(await inodes()).toEqual(first);
+    await generate(endpoints);
+    expect(await inodes()).toEqual(first);
+  },
+  60_000,
+);
