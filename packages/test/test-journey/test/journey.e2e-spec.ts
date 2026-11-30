@@ -208,13 +208,30 @@ const post = async (route: string) => (await fetch(`${API}/${route}`, { method: 
 
 /** Loads the page, and waits for it to list `expected`. */
 async function pageLists(expected: string[]) {
-  await vi.waitFor(
-    async () => {
-      await browser!.load();
-      expect(await browser!.items()).toEqual(expected);
-    },
-    { timeout: 30_000, interval: 500 },
-  );
+  const apiMark = api!.mark();
+  const webMark = web!.mark();
+  try {
+    await vi.waitFor(
+      async () => {
+        await browser!.load();
+        expect(await browser!.items()).toEqual(expected);
+      },
+      { timeout: 30_000, interval: 500 },
+    );
+  } catch (error) {
+    // What the page and both dev servers did meanwhile, for a failure that shows nothing else.
+    const html = await browser!.html().catch((reason: unknown) => String(reason));
+    console.error(
+      [
+        `the page's errors: ${JSON.stringify(browser!.errors(), null, 2)}`,
+        `the page's failed requests: ${JSON.stringify(browser!.network(), null, 2)}`,
+        `the page: ${html.slice(0, 4000)}`,
+        `the API printed:\n${plain(api!.since(apiMark)).slice(-4000)}`,
+        `the web app printed:\n${plain(web!.since(webMark)).slice(-4000)}`,
+      ].join('\n\n'),
+    );
+    throw error;
+  }
   expect(browser!.errors()).toEqual([]);
 }
 
