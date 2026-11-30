@@ -102,7 +102,7 @@ jobs:
       - run: ./scripts/test.sh "$SUITE"
 
   journey:
-    name: journey (${{ matrix.runner }}, node ${{ matrix.node }})
+    name: dev journey (${{ matrix.runner }}, node ${{ matrix.node }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
