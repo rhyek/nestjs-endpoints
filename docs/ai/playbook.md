@@ -152,7 +152,7 @@ runs twice, the parent's first. See [What flows down](../guide/what-flows-down.m
 ## Regenerate and call the client
 
 - **Where it is declared:** `clients` in the app module's `NestjsEndpoints.forRoot`. The app
-  writes them as it starts when `NODE_ENV` is `development` or not set (not under a test
+  writes them once it listens when `NODE_ENV` is `development` or not set (not under a test
   runner), unless `generateClientsOnStart` says otherwise, and rewrites one only when what it
   is generated from changed, such as an endpoint's schema. See
   [When they are written](../clients/codegen.md#when-they-are-written).

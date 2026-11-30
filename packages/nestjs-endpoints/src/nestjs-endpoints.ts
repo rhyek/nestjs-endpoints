@@ -33,12 +33,12 @@ export interface NestjsEndpointsOptions {
   /**
    * The clients generated from the app's endpoints: a list, or a function
    * that returns one. `nestjs-endpoints generate` writes them, and so does
-   * the app as it starts, unless `generateClientsOnStart` is off.
+   * the app once it listens, unless `generateClientsOnStart` is off.
    */
   clients?: ClientsOption;
   /**
-   * Whether the app writes its `clients` as it starts, each when what it is
-   * generated from changed. Defaults to on when `NODE_ENV` is `development`
+   * Whether the app writes its `clients` once it listens, each when what it
+   * is generated from changed. Defaults to on when `NODE_ENV` is `development`
    * or unset. `clients` given as a function is not called when it is off.
    */
   generateClientsOnStart?: boolean;

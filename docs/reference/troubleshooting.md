@@ -74,7 +74,7 @@ description: Symptoms and causes — routes that 404, validation errors, setup, 
 
 | Symptom | Cause |
 | --- | --- |
-| Nothing is regenerated after an endpoint changes | The app has not restarted, or it does not [write its clients as it starts](../clients/codegen.md#when-they-are-written): `NODE_ENV` is set to a value other than `development`, or `generateClientsOnStart` is `false`; or the route isn't in that client, because it is a plain controller's, or in a namespace the client's `namespaces` leaves out. [`nestjs-endpoints generate`](../clients/codegen.md#the-command) writes every client. |
+| Nothing is regenerated after an endpoint changes | The app has not restarted, or it does not [write its clients as it starts](../clients/codegen.md#when-they-are-written): `NODE_ENV` is set to a value other than `development`, `generateClientsOnStart` is `false`, or the app never calls `listen()`; or the route isn't in that client, because it is a plain controller's, or in a namespace the client's `namespaces` leaves out. [`nestjs-endpoints generate`](../clients/codegen.md#the-command) writes every client. |
 | An endpoint is in no generated client | It is a plain controller's route, or in a namespace the client's `namespaces` leaves out. |
 | `Unsupported JSON Schema keyword "…" in operation "…" at …` | A schema of that operation, at that place of the OpenAPI document, has a keyword the clients can't type, one added with `.meta()`. Remove it, or describe the value with Zod. |
 | `nestjs-endpoints generate` fails with `could not load` a `.ts` file | Node cannot run the file by itself. Name the file a build wrote, such as `dist/app.module.js`, or give a TypeScript loader with `--import`. |

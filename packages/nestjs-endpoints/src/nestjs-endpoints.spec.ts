@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DynamicModule, Logger, Module } from '@nestjs/common';
@@ -24,15 +25,42 @@ const generate = vi.mocked(generateClient);
 
 beforeEach(resetProbe);
 
-/** Starts an app made of `imports`, short of listening. */
+/**
+ * An HTTP adapter of no platform's: a server that answers every request with a `404`, and
+ * routes nothing. What else NestJS asks of an adapter does nothing.
+ */
+function bareAdapter(): AbstractHttpAdapter {
+  const server = http.createServer((_, response) => {
+    response.statusCode = 404;
+    response.end();
+  });
+  const own: Record<PropertyKey, unknown> = {
+    getHttpServer: () => server,
+    getInstance: () => server,
+    getType: () => 'bare',
+    listen: (...args: Parameters<typeof server.listen>) => server.listen(...args),
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    createMiddlewareFactory: () => () => {},
+    applyVersionFilter: (handler: unknown) => handler,
+  };
+  return new Proxy(own, {
+    get: (target, key) => (key in target ? target[key] : () => undefined),
+  }) as unknown as AbstractHttpAdapter;
+}
+
+/** Starts an app made of `imports`, which listens, then stops it. */
 async function start(...imports: Promise<DynamicModule>[]) {
   @Module({ imports })
   class AppModule {}
-  const app = await NestFactory.createApplicationContext(AppModule, {
+  const app = await NestFactory.create(AppModule, bareAdapter(), {
     logger: false,
     abortOnError: false,
   });
-  await app.close();
+  try {
+    await app.listen(0, '127.0.0.1');
+  } finally {
+    await app.close();
+  }
   return app;
 }
 
@@ -276,6 +304,47 @@ describe('clients', () => {
   test('given as a list, are generated as the app starts', async () => {
     await start(NestjsEndpoints.forRoot({ router: basicRouter, clients: [client] }));
     expect(generated().map(({ outputFile }) => outputFile)).toEqual([client.outputFile]);
+  });
+
+  /** An app of `forRoot({ router: basicRouter, clients: [client] })`, made, not yet started. */
+  const appOfClient = async () => {
+    @Module({ imports: [NestjsEndpoints.forRoot({ router: basicRouter, clients: [client] })] })
+    class AppModule {}
+    return NestFactory.create(AppModule, bareAdapter(), { logger: false, abortOnError: false });
+  };
+
+  test('are written once the app listens, when it answers requests', async () => {
+    const app = await appOfClient();
+    const answered: number[] = [];
+    generate.mockImplementation(async () => {
+      answered.push((await fetch(await app.getUrl())).status);
+    });
+    await app.init();
+    expect(generate).not.toHaveBeenCalled();
+    await app.listen(0, '127.0.0.1');
+    // Closing the app waits for the write it began.
+    await app.close();
+    expect(answered).toEqual([404]);
+  });
+
+  test('are not written by an app that never listens', async () => {
+    const app = await appOfClient();
+    await app.init();
+    await app.close();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  test('that fail to be written are logged, and the app keeps listening', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    generate.mockRejectedValue(new Error('disk full'));
+    const app = await appOfClient();
+    await app.listen(0, '127.0.0.1');
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(String(error.mock.calls[0][0])).toMatch(
+      /failed to generate the axios client .*disk full/,
+    );
+    expect((await fetch(await app.getUrl())).status).toBe(404);
+    await app.close();
   });
 
   test('given as a function, are what it returns, and it is called once', async () => {
