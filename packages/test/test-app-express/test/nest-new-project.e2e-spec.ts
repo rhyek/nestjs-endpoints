@@ -1,7 +1,25 @@
-import { mkdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { linkPackage, linkTypescriptWithApi } from './installed-project';
-import { adapterSource, createNestProject, NEST, NestProject, SETUP_TIMEOUT } from './nest-project';
+import {
+  adapterSource,
+  CLI,
+  createNestProject,
+  NEST,
+  NestProject,
+  SETUP_TIMEOUT,
+} from './nest-project';
 
 // The scripts of the project `nest new` makes, run on that project once nestjs-endpoints was
 // added to it. `start` and `start:dev` have a spec of their own, `routing-nest-cli`; these are
@@ -97,28 +115,48 @@ describe('a project made by `nest new`, with nestjs-endpoints added', { timeout:
     expect((await json('nest-cli.json')).compilerOptions).toEqual({ deleteOutDir: true });
   });
 
-  test('installing the package into a git checkout writes the agent files, and leaves the project as Nest made it', async () => {
+  test("`skills sync` links the package's skills into the checkout, and leaves the project as Nest made it", async () => {
     await mkdir(inProject('.git'));
     try {
       const before = await project.files();
 
-      await project.postinstall();
+      const output = await script([CLI, 'skills', 'sync', '--yes']);
 
-      expect(await project.files()).toEqual(
-        [
-          ...before,
-          '.claude/rules/nestjs-endpoints.md',
-          '.claude/skills/nestjs-endpoints/SKILL.md',
-          '.claude/skills/nestjs-endpoints-refactor/SKILL.md',
-        ].sort(),
+      expect(output).toContain(`Root: ${project.directory}`);
+      // The project is its own root: each link goes up out of `<agent>/skills`, into the copy.
+      for (const folder of ['.claude/skills', '.agents/skills']) {
+        const link = inProject(`${folder}/nestjs-endpoints`);
+        expect(await readlink(link)).toBe(
+          '../../node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints',
+        );
+        expect(await realpath(link)).toBe(
+          await realpath(inProject('node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints')),
+        );
+        expect(await read(`${folder}/nestjs-endpoints/SKILL.md`)).toMatch(
+          /^---\nname: nestjs-endpoints\n/,
+        );
+        expect(await readdir(inProject(folder))).toEqual(['nestjs-endpoints']);
+      }
+      // The docs are in the package once the site was built (`pnpm build`).
+      if (
+        existsSync(
+          inProject('node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt'),
+        )
+      ) {
+        expect(await read('.claude/skills/nestjs-endpoints/docs/llms.txt')).toContain(
+          'nestjs-endpoints',
+        );
+      }
+      // Past the links, which Node's listing goes into, the project is as Nest made it.
+      const outsideTheLinks = (await project.files()).filter(
+        (file) => !/^\.(claude|agents)\/skills\//.test(file),
       );
-      expect(await read('.claude/rules/nestjs-endpoints.md')).toContain(
-        `require.resolve('nestjs-endpoints/docs/llms.txt')`,
-      );
+      expect(outsideTheLinks).toEqual(before);
       expect(await read('.gitattributes')).toBe('* text=auto eol=lf\n');
     } finally {
       await rm(inProject('.git'), { recursive: true });
       await rm(inProject('.claude'), { recursive: true, force: true });
+      await rm(inProject('.agents'), { recursive: true, force: true });
     }
   });
 

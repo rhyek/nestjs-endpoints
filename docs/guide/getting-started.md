@@ -33,32 +33,28 @@ npm install nestjs-endpoints zod
 pnpm add nestjs-endpoints zod
 ```
 
-```bash [yarn]
-yarn add nestjs-endpoints zod
-```
-
 :::
 
-Installing it writes a rules file and a skill for coding agents into your repository, which point
-an agent at the docs inside the package. See [Built for agents](../ai/overview.md). pnpm and bun
-run a dependency's install script only once your project allows it:
+## Set up your coding agent
+
+Link the package's [skill](../ai/overview.md) into your repository. Run this where you
+installed it; it finds the repository's root itself:
 
 ::: code-group
 
-```yaml [pnpm]
-# pnpm-workspace.yaml
-allowBuilds:
-  nestjs-endpoints: true # false: install without the agent files
+```bash [npm]
+npx nestjs-endpoints skills sync
 ```
 
-```jsonc [bun]
-// package.json
-{
-  "trustedDependencies": ["nestjs-endpoints"]
-}
+```bash [pnpm]
+pnpm exec nestjs-endpoints skills sync
 ```
 
 :::
+
+Claude Code and Codex then read the docs of the version you installed before they touch an
+endpoint, and write it the way [Recommended architecture](./architecture.md) describes. Commit
+what the command writes. See [Built for agents](../ai/overview.md).
 
 ## Make the root router
 

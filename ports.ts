@@ -26,6 +26,18 @@ export const PORTS = {
   'dev-api': 22521,
   // The documentation site's dev and preview servers.
   docs: 22530,
+  // The build eval (maintenance/scripts/agent-eval/build): the API it probes once an agent is done,
+  // and the `PORT` each agent's own run of the app gets, one per run at a time.
+  'agent-eval-api': 22540,
+  'agent-eval-run-1': 22541,
+  'agent-eval-run-2': 22542,
+  'agent-eval-run-3': 22543,
+  'agent-eval-run-4': 22544,
+  'agent-eval-run-5': 22545,
+  'agent-eval-run-6': 22546,
+  'agent-eval-run-7': 22547,
+  'agent-eval-run-8': 22548,
+  'agent-eval-run-9': 22549,
 } as const;
 
 export type PortName = keyof typeof PORTS;

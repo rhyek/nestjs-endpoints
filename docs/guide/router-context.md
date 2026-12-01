@@ -79,22 +79,6 @@ export default projectsRouter.subrouter({
 });
 ```
 
-```ts twoslash
-// @filename: src/endpoints/projects/$projectId/view.sample.ts
-import { z } from 'zod';
-// ---cut---
-// src/endpoints/projects/$projectId/view.endpoint.ts
-import projectRouter from './router.js';
-
-export default projectRouter.query({
-  output: z.object({ id: z.string(), name: z.string() }),
-  handler: ({ path, projects, user }) => {
-    //        ^?
-    return projects.find(path.projectId, user.id);
-  },
-});
-```
-
 An endpoint declares only its own parameters, and the handler receives both:
 
 ```ts twoslash
@@ -130,7 +114,9 @@ checked by its schema. Put a rule on a key's schema to keep it everywhere.
 
 ## Subrouters
 
-A subrouter has its parent's context too, through every level. See [What flows down](./what-flows-down.md#context).
+A subrouter has its parent's context too, through every level. See [Router scope](./router-scope.md#context).
+
+<llm-only>
 
 ## When two levels declare the same key
 
@@ -152,3 +138,5 @@ A key in `inject` or `injectOnRequest` replaces an outer level's key of that nam
 the two it was in. A path parameter an endpoint declares again is read with the endpoint's schema.
 
 See the [router options reference](../reference/router.md) for every option.
+
+</llm-only>

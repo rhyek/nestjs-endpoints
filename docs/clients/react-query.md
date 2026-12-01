@@ -21,10 +21,6 @@ npm install @tanstack/react-query
 pnpm add @tanstack/react-query
 ```
 
-```bash [yarn]
-yarn add @tanstack/react-query
-```
-
 :::
 
 ## Provide the client

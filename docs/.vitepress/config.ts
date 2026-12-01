@@ -232,7 +232,7 @@ export default defineConfig({
         items: [
           { text: 'File-based routing', link: '/guide/file-based-routing' },
           { text: 'Routers', link: '/guide/routers' },
-          { text: 'What flows down', link: '/guide/what-flows-down' },
+          { text: 'Router scope', link: '/guide/router-scope' },
           { text: 'Router context', link: '/guide/router-context' },
         ],
       },
@@ -260,10 +260,7 @@ export default defineConfig({
       },
       {
         text: 'AI agents',
-        items: [
-          { text: 'Built for agents', link: '/ai/overview' },
-          { text: 'Agent playbook', link: '/ai/playbook' },
-        ],
+        items: [{ text: 'Built for agents', link: '/ai/overview' }],
       },
       {
         text: 'Reference',
@@ -291,14 +288,20 @@ export default defineConfig({
   },
 
   // llms.txt, llms-full.txt and a Markdown copy of every page, generated from the same files.
-  // scripts/package-docs.ts copies them into the npm package, where the agent rules file and
-  // skill the package installs point. The index opens by sending a coding agent to the playbook,
-  // so whatever points an agent at llms.txt names this one file.
+  // scripts/package-docs.ts copies them into the npm package, into the docs of the skill
+  // `nestjs-endpoints skills sync` links. The index opens by sending a coding agent to the
+  // playbook, so whatever points an agent at llms.txt names this one file.
   vite: {
     server: publicOrigin && { allowedHosts: [publicOrigin.hostname] },
     plugins: [
       llmstxt({
-        ignoreFiles: ['.vitepress/**', 'snippets/**', 'node_modules/**'],
+        ignoreFiles: [
+          '.vitepress/**',
+          'snippets/**',
+          'node_modules/**',
+          // A page that only sends its old URL on.
+          'guide/what-flows-down.md',
+        ],
         customLLMsTxtTemplate: [
           '# {title}',
           '{description}',

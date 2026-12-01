@@ -190,6 +190,15 @@ describe('the clients an app declares in NestjsEndpoints.forRoot', { timeout: 12
       const { failed, output } = await project.runOnce([CLI]);
 
       expect(failed).toBe(true);
+      expect(output).toMatch(/^Usage: nestjs-endpoints <command>\n/);
+      expect(output).toContain('  generate <module file> [--import <module>]...');
+      expect(output).toContain('  skills sync [--yes] [--root <dir>]');
+    });
+
+    test('prints how `generate` is used when it is given no file', async () => {
+      const { failed, output } = await project.runOnce([CLI, 'generate']);
+
+      expect(failed).toBe(true);
       expect(output).toMatch(/^Usage: nestjs-endpoints generate <module file>/);
     });
   });

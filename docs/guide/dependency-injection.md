@@ -61,7 +61,7 @@ export default router.query({
 
 Register a provider in the `providers` of the [router](./routers.md) that owns the endpoint, or
 export it from a module in that router's `imports`. A subrouter has
-[its parent's](./what-flows-down.md#context) too.
+[its parent's](./router-scope.md#context) too.
 
 ## `injectOnRequest`: per-request values
 

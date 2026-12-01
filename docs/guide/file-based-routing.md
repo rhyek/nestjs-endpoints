@@ -106,7 +106,7 @@ const app = await NestFactory.create(AppModule, {
 
 ## Changing a route without moving the file
 
-- Set `baseRoute` on the [router](./routers.md#base-route) to change the prefix of everything it
+- Set [`baseRoute`](../reference/router.md#options) on the router to change the prefix of everything it
   owns.
 - Set [`route`](../reference/endpoint.md#options) on an endpoint to give it a path of its own, under its
   router's base route.

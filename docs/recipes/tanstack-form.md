@@ -22,10 +22,6 @@ npm install @tanstack/react-form zod
 pnpm add @tanstack/react-form zod
 ```
 
-```bash [yarn]
-yarn add @tanstack/react-form zod
-```
-
 :::
 
 ## Form options from a schema

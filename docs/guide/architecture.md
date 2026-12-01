@@ -140,7 +140,7 @@ export default rootRouter.subrouter({
 });
 ```
 
-Each router below it is made with its parent's [`subrouter()`](./what-flows-down.md), and
+Each router below it is made with its parent's [`subrouter()`](./router-scope.md), and
 adds its parameter, and a guard where it needs one:
 
 ```ts twoslash
@@ -210,7 +210,7 @@ Down the tree:
 - **What a router has reaches everything under it**: its context, its providers and imports,
   and its guards, middleware and interceptors, which run from the outermost router in. A task
   endpoint runs `SignedInGuard`, then `ProjectMemberGuard`. See
-  [What flows down](./what-flows-down.md).
+  [Router scope](./router-scope.md).
 - **[`namespace`](../clients/namespaces.md)** groups the endpoints under the router in the
   generated client: `client.projects.view(...)`.
 - **A provider a router itself uses**, in its own lifecycle hooks or methods, goes in its
@@ -437,8 +437,7 @@ whatever its method.
 ## In an API laid out otherwise {#existing}
 
 Write what you add this way, even where the endpoints around it are not. Leave the others as
-they are until you set out to change them. To rework a whole API, coding agents have the
-[`/nestjs-endpoints-refactor` skill](../ai/overview.md#the-agent-files).
+they are until you set out to change them.
 
 ## What to reach for {#features}
 
@@ -449,13 +448,14 @@ they are until you set out to change them. To rework a whole API, coding agents 
 | The id of what an endpoint acts on | A `$param` file or folder, and [`path`](./file-based-routing.md#path-parameters) |
 | Several actions on one resource | [A `.` after the parameter](./file-based-routing.md#how-a-path-is-built): `$orderId.cancel` |
 | A parameter, an injection, a guard or middleware three endpoints share | A `router.ts`, with [`context`](./router-context.md) |
-| A router for a folder under another router's | A `router.ts` made with the [`subrouter()`](./what-flows-down.md) of the router above |
+| A router for a folder under another router's | A `router.ts` made with the [`subrouter()`](./router-scope.md) of the router above |
 | The current user, or another per-request value | [`injectOnRequest`](./dependency-injection.md#injectonrequest-per-request-values) with `decorated()` |
 | An endpoint's own helpers and state | [`methods` and `properties`](./state-and-lifecycle.md), on `this` |
 | Setup or teardown | [`lifecycle`](./state-and-lifecycle.md#lifecycle-hooks), on an endpoint or [a router](./routers.md#own) |
 | A provider the router itself uses | The router's own [`inject`](./routers.md#own) |
 | Endpoints several apps of a monorepo share | A library's router, in the [`externalRouters`](./routers.md#a-router-from-another-package) of one of the app's |
-| A folder's guards, middleware or interceptors | [Its router](./routers.md#middleware-interceptors-and-guards) |
+| A folder's guards, middleware or interceptors | [Its router](./routers.md#middleware-interceptors-and-guards), not `app.use()` in `main.ts` |
+| A guard that treats some of a folder's endpoints differently | A mark on those endpoints, set with [`decorators`](./dependency-injection.md#per-endpoint-decorators) and read by the router's guard |
 | Several kinds of result | A [result union](./result-unions.md) as `output` |
 | A front end's client | A [React Query client](../clients/react-query.md) in `clients` |
 | A client for a server, a script or tests | A [fetch client](../clients/fetch.md) |

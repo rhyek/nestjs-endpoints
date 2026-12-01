@@ -9,11 +9,16 @@ export default rootRouter.subrouter({
   context: { inject: { db: DbService } },
 });
 // @filename: src/endpoints/teams/$teamId/router.sample.ts
+import type { NestMiddleware } from '@nestjs/common';
 import { z } from 'zod';
+declare class TeamAuditMiddleware implements NestMiddleware {
+  use(req: unknown, res: unknown, next: () => void): void;
+}
 // ---cut---
 import teamsRouter from '../router.js';
 
 export default teamsRouter.subrouter({
   context: { path: z.object({ teamId: z.uuid() }) },
+  middleware: [TeamAuditMiddleware],
 });
 ```

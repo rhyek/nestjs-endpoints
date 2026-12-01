@@ -1,3 +1,4 @@
+<!-- nestjs-endpoints rules v3.2.0 sha256:9bf91434ef795bff37236b764c98ebfa9f5771dbc4d37887603ba2988208c2d8 — managed by the nestjs-endpoints package; do not edit -->
 # nestjs-endpoints
 
 One or more of this repo's HTTP APIs are built with nestjs-endpoints. It covers their

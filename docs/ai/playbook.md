@@ -1,6 +1,9 @@
 ---
 description: Recipes for a coding agent - tell whether a repo uses nestjs-endpoints, add or change an endpoint, route it, give it providers, regenerate and call the client, test it, and find the cause of an error.
+search: false
 ---
+
+<llm-only>
 
 # Agent playbook
 
@@ -30,7 +33,8 @@ Write every endpoint you add this way. See
    and their `namespace`. A router in a folder under another router's is that router's
    `subrouter()`: it has the context, providers and imports above it, and declares only what it
    adds. A router's guards, middleware and interceptors act on every endpoint under it,
-   at any depth. One or two endpoints declare what they share themselves.
+   at any depth. Middleware for a folder's requests is its router's `middleware`, never an
+   `app.use()` in `main.ts` that matches the folder's path itself. One or two endpoints declare what they share themselves.
 3. **An endpoint holds its own logic.** Its handler does the work with what it injects directly
    (the database, a queue, a mail client), with `properties`, `methods` and `lifecycle` for its
    own state ([State and lifecycle](../guide/state-and-lifecycle.md)). Write a service only for
@@ -136,6 +140,13 @@ See [Subrouters](../guide/routers.md#subrouters) and
 Add one once three endpoints in a folder share a path parameter, an injection, a guard,
 middleware or an interceptor.
 
+A guard that treats some of a folder's endpoints differently, such as one that lets a viewer
+call the reads and not the writes, stays on the router: mark those endpoints with
+[`decorators: [SetMetadata(...)]`](../guide/dependency-injection.md#per-endpoint-decorators), and
+read the mark in the guard, with NestJS's [`Reflector`](https://docs.nestjs.com/fundamentals/execution-context#reflection-and-metadata) and `context.getHandler()`. Mark the
+endpoints the guard lets through, so that one without the mark is refused. Don't give each
+endpoint a guard of its own for it.
+
 A value every endpoint of a router needs goes in the router's `context`: a provider in `inject`,
 the current user in `injectOnRequest`, and the path parameter of a `$param` folder in `path`.
 A provider the router's [own lifecycle hooks or methods](../guide/routers.md#own) use goes in its
@@ -146,7 +157,7 @@ from the app in `expects`, each typed with `given<T>()`. A router's guards and i
 one instance for every endpoint under it, made with that router's providers. A router that
 lists one of its parent's guards, interceptors or providers again gets an instance of its own,
 and so does an endpoint that lists one of its routers' guards or interceptors; such a guard
-runs twice, the parent's first. See [What flows down](../guide/what-flows-down.md) and
+runs twice, the parent's first. See [Router scope](../guide/router-scope.md) and
 [Router context](../guide/router-context.md).
 
 ## Regenerate and call the client
@@ -188,3 +199,5 @@ runs twice, the parent's first. See [What flows down](../guide/what-flows-down.m
 
 [Troubleshooting](../reference/troubleshooting.md) has each error message the library throws or
 answers with, and its cause.
+
+</llm-only>

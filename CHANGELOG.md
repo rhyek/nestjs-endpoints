@@ -16,6 +16,7 @@
 - **A file in a router's folder that is built with another router fails as the app starts, with the lines that fix it.** See [Subrouters](docs/guide/routers.md#subrouters).
 - **An import cycle through a router file fails as the app starts, naming the file and the router that found it.** See [Troubleshooting](docs/reference/troubleshooting.md#routers-and-injections).
 - **The app warns as it starts of an endpoint file no router of it serves**, as one outside its router's folder, when `NODE_ENV` is `development` or not set, unless `warnOfUnservedEndpoints` is off. See [Router options](docs/reference/router.md).
+- **`nestjs-endpoints skills sync` links the package's skill into your repository for Claude Code and Codex**, from any folder of a single app or a monorepo, so an upgrade updates the docs an agent reads. See [Built for agents](docs/ai/overview.md).
 
 ### Fixes
 
@@ -62,6 +63,9 @@
 - **A router lists the routers of other packages in `externalRouters`, typing what they expect with `given<T>()`**: rename `routers` and `EndpointRouter.given()`. See [A router from another package](docs/guide/routers.md#a-router-from-another-package).
 - **A router made by an earlier version of the package can't be listed in `externalRouters` or given to `forRoot`**: upgrade every package of your monorepo that makes or lists routers to 3.3.0 together.
 - **A router serves only the endpoint files in its folder, and its `endpoints` option is removed**: move each endpoint that a router's `endpoints` or a module's `controllers` listed to a `<name>.endpoint.ts` of its own in a router's folder, default-exported and built with that router; its `route` is then under the router's `baseRoute`. See [Endpoint options](docs/reference/endpoint.md#options).
+- **Installing the package no longer writes coding-agent files**: run `npx nestjs-endpoints skills sync` once and commit the links, which also removes the files 3.2.0 wrote, and drop `nestjs-endpoints` from pnpm's `allowBuilds` or bun's `trustedDependencies`. See [Built for agents](docs/ai/overview.md).
+- **The docs inside the package are in `agent-skills/nestjs-endpoints/docs/`**; `require.resolve('nestjs-endpoints/docs/llms.txt')` still finds them.
+- **The `nestjs-endpoints-refactor` skill is removed**: `skills sync` deletes the copy 3.2.0 wrote, unless you edited it.
 
 ## 3.2.0
 
@@ -101,12 +105,12 @@
 ### Features
 
 - **A router declares the path parameters of its folder in `context.params`**, and every endpoint built with its `endpoint` receives them, validated and typed. See [Router context](docs/guide/router-context.md#path-parameters).
-- **`router.child()` creates a nested router that inherits its parent's `context`, `providers` and `imports`**, through every level. See [What flows down](docs/guide/what-flows-down.md).
+- **`router.child()` creates a nested router that inherits its parent's `context`, `providers` and `imports`**, through every level. See [Router scope](docs/guide/router-scope.md).
 - **An endpoint may declare a key its router injects, and its own wins.**
 - **A router file can be named `router.ts`**, and `router.module.ts` keeps working. See [Routers](docs/guide/routers.md#subrouters).
 - **Endpoints and routers take NestJS's lifecycle hooks in `lifecycle`**, such as `lifecycle: { onModuleInit() {} }`, and a router starts after the routers above it. See [Endpoint options](docs/reference/endpoint.md#options).
 - **A child router loads by itself in a test with everything the routers above it give**, and none of their endpoints. See [Testing](docs/guide/testing.md).
-- **A router's guards and interceptors are one instance for every endpoint under it**, made with what that router provides, and a router that lists one again has its own. See [What flows down](docs/guide/what-flows-down.md).
+- **A router's guards and interceptors are one instance for every endpoint under it**, made with what that router provides, and a router that lists one again has its own. See [Router scope](docs/guide/router-scope.md).
 - **Endpoints take `guards` and `interceptors`**, which run after those of their routers. See [Endpoint options](docs/reference/endpoint.md#options).
 - **Endpoints and routers declare `properties` and `methods`, and a handler, method or hook written as a method reads them, and what is injected, from `this`.** See [`this`](docs/reference/endpoint.md#this).
 - **A router's `inject` is for its own lifecycle hooks and methods**, and its endpoints get what its `context` gives. See [Router options](docs/reference/router.md#options).

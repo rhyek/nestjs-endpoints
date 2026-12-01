@@ -112,42 +112,21 @@ export function BuyButton({ productId }: { productId: string }) {
 The request body and the response are typed from `input` and `output`, so a change to either
 reaches the front end as a type error. See [Generating clients](../clients/codegen.md).
 
-## Shared resources declared once for the entire API or a subtree {#declared-once}
+## Router scope {#declared-once}
 
-In NestJS, a guard or an interceptor is global or repeated on each controller, and each controller
-injects its own providers and declares its own path parameters. There's no way to share them
-across a path-scoped slice of your API.
+In NestJS a guard or an interceptor is
+[global-scoped, controller-scoped or method-scoped](https://docs.nestjs.com/guards#binding-guards),
+and middleware runs for the path strings or controller classes that a module's
+[`configure()`](https://docs.nestjs.com/middleware#applying-middleware) lists, anywhere in the
+app.
 
-A router declares them once, for all its <Endpoint>endpoints</Endpoint> and
-[subrouters](./routers.md#subrouters): the root router for the entire API, and a subrouter for
-its folder's subtree:
+A nestjs-endpoints router adds a scope between global and controller, for all of them: what it
+declares applies to every <Endpoint>endpoint</Endpoint> in its folder, to its
+[subrouters](./routers.md#subrouters) and to theirs, and to nothing outside it. That holds for
+its guards, interceptors and middleware, its `context`, its providers and imports, and its
+lifecycle hooks.
 
-```ts
-// src/endpoints/teams/$teamId/router.ts
-import { z } from 'zod';
-import teamsRouter from '../router.js';
-
-export default teamsRouter.subrouter({
-  imports: [DbModule],
-  providers: [TeamsService],
-  context: {
-    path: z.object({ teamId: z.uuid() }),
-    inject: { teams: TeamsService },
-  },
-  guards: [TeamMemberGuard],
-  interceptors: [AuditInterceptor],
-  middleware: [RequestIdMiddleware],
-});
-```
-
-- **`imports` and `providers`** are the router's, as in a [`@Module()`](https://docs.nestjs.com/modules).
-- **`context`** gives `path.teamId` and `teams`, typed, to the handler of every endpoint under
-  `$teamId/`.
-- **`guards`, `interceptors` and `middleware`** apply to every endpoint under `$teamId/`, with
-  nothing of its own to declare.
-
-A subrouter in a folder below has all of it too. See [Router context](./router-context.md) and
-[What flows down](./what-flows-down.md).
+See [Router scope](./router-scope.md).
 
 ## What you get
 
@@ -156,8 +135,9 @@ A subrouter in a folder below has all of it too. See [Router context](./router-c
   does the work with what it injects, the database included; a service is for domain logic
   several endpoints share. See [Recommended architecture](./architecture.md).
 - **Types and validation from the schemas**, for requests and responses.
-- **[File-based routing](./file-based-routing.md)**, and [routers](./routers.md) that give a
-  folder its own providers and guards, [which NestJS can't](#declared-once).
+- **[File-based routing](./file-based-routing.md)**, and [router scope](#declared-once): a
+  [router](./routers.md) gives a folder its own providers, guards, interceptors and middleware,
+  which NestJS can't.
 - **[Faster validation](./performance.md)**, and a [typed client](../clients/codegen.md) on
   fetch, axios or React Query.
 

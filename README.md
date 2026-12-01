@@ -26,9 +26,10 @@ out, and generates a typed fetch, axios or React Query client from the same sche
   every subrouter made with it.
 - **State and lifecycle hooks.** An endpoint or a router keeps its own properties and methods,
   and runs NestJS's lifecycle hooks.
-- **Built for coding agents.** An agent rules file and a skill that point an agent at the docs
-  shipped inside the package, and a `/nestjs-endpoints-refactor` skill that reworks an API to
-  the [recommended architecture](https://nestjs-endpoints.dev/guide/architecture).
+- **Built for coding agents.** `nestjs-endpoints skills sync` links a skill into your
+  repository that has Claude Code and Codex read the installed version's docs, playbook and
+  [recommended architecture](https://nestjs-endpoints.dev/guide/architecture) before they write
+  an endpoint.
 
 ## Install
 
@@ -90,9 +91,9 @@ const { data } = client.useGreet({ body: { name: 'Satie' } });
 A complete example, an API with a React front end, is in
 [`examples/file-based-routing`](https://github.com/rhyek/nestjs-endpoints/tree/main/examples/file-based-routing).
 
-For coding agents, the docs are indexed at
-[nestjs-endpoints.dev/llms.txt](https://nestjs-endpoints.dev/llms.txt), and ship inside the
-package at `node_modules/nestjs-endpoints/docs/llms.txt`.
+For coding agents, run `npx nestjs-endpoints skills sync` once: see
+[Built for agents](https://nestjs-endpoints.dev/ai/overview). The docs are also indexed at
+[nestjs-endpoints.dev/llms.txt](https://nestjs-endpoints.dev/llms.txt).
 
 ## License
 

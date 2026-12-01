@@ -51,12 +51,14 @@ types:
 
 context:
   row:
-    eyebrow: Router context
+    eyebrow: Router scope
     title: Declare it once, on the router.
-    details: A router declares what its folder shares, once. Path parameters, providers, per-request values, guards, interceptors and middleware reach every <span class="endpoint-term">endpoint</span> under it, typed, through as many levels of subrouters as your folders have.
-    linkText: Router context
-    link: /guide/router-context
+    details: NestJS scopes a guard or an interceptor to the whole app, a controller or a method, and binds middleware to paths a module lists. A nestjs-endpoints router adds the scope between. The path parameters, providers, per-request values, guards, interceptors and middleware it declares reach every <span class="endpoint-term">endpoint</span> in its folder, typed, through as many levels of subrouters as your folders have, and nothing outside it.
+    linkText: Router scope
+    link: /guide/router-scope
     moreLinks:
+      - text: Router context
+        link: /guide/router-context
       - text: Recommended architecture
         link: /guide/architecture
   files:
@@ -151,7 +153,7 @@ featuresTitle: What else is in the box
 features:
   - icon: 🤖
     title: Ready for coding agents
-    details: The docs ship inside the package, indexed by llms.txt, and installing it gives your agent a rules file and a skill that point at them, and a skill that reworks an API to the recommended architecture.
+    details: One command links the package's skill into your repository, so Claude Code and Codex read the installed version's docs, playbook and recommended architecture before they write an endpoint.
     link: /ai/overview
   - icon: 🔁
     title: Queries and mutations

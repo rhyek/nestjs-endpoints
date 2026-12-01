@@ -98,8 +98,6 @@ import { OrdersService } from './orders.service.js';
 
 export default rootRouter.subrouter({
   providers: [OrdersService],
-  namespace: true,
-  description: 'Placing and tracking orders.',
 });
 ```
 
@@ -112,36 +110,15 @@ export default ordersRouter.query({ handler: () => [] });
 
 A subrouter owns its folder: the router above doesn't serve the endpoints in it. It has
 everything its parent has, under what it declares itself: its parent's `context`, providers,
-imports, middleware, guards and interceptors. See [What flows down](./what-flows-down.md).
-
-`namespace` groups the router's operations in the generated client (`client.orders.list()`),
-and `description` becomes a comment on that [namespace](../clients/namespaces.md).
+imports, middleware, guards and interceptors. See [Router scope](./router-scope.md).
 
 A `router.ts` that exports no router is an ordinary file, and its folder stays with the router
 above.
 
-## Base route
-
-A router's `baseRoute` is the URL prefix of everything it owns.
-
-| Router | `baseRoute` |
-| --- | --- |
-| Made with `router()` | `/` |
-| Made with `subrouter()` | Its parent's `baseRoute`, then its folder's path under its parent's folder. A `$param` folder is a [path parameter](./file-based-routing.md#path-parameters), as in an endpoint's path |
-
-Pass `baseRoute` to set it yourself. A subrouter's own `baseRoute` is its whole prefix, not joined
-under its parent's.
-
-```ts
-// src/endpoints/router.ts
-// Every route is under /api.
-export default router({ baseRoute: 'api' });
-```
-
 ## Middleware, interceptors and guards
 
 A router's `middleware`, `interceptors` and `guards` apply to every endpoint in its folder, at
-any depth of subrouters. [What flows down](./what-flows-down.md#guards) shows the order they run
+any depth of subrouters. [Router scope](./router-scope.md#guards) shows the order they run
 in.
 
 Plain NestJS has no such scope: a guard or an interceptor is either global
@@ -214,7 +191,7 @@ export default router.subrouter({
 - **The router's top-level `inject` is its own**, for `this` in its hooks, methods and getters.
   The endpoints under it get what its [`context`](./router-context.md) gives, not this.
 - **A router starts before the routers and endpoints under it**, and stops after them. See
-  [What flows down](./what-flows-down.md#lifecycle).
+  [Router scope](./router-scope.md#lifecycle).
 
 ## A router from another package
 

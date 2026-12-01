@@ -360,9 +360,8 @@ describe(`a developer's first day, with ${runner.name}`, () => {
   });
 
   test('the package is added to the API', async () => {
-    // What Getting started has a pnpm project decide before it installs the package, and the
-    // same for the dev server's packages.
-    const skipped = ['nestjs-endpoints', ...runner.skippedBuilds].map(
+    // What a pnpm project decides before it installs the dev server's packages.
+    const skipped = runner.skippedBuilds.map(
       (name) => `  ${name.startsWith('@') ? `'${name}'` : name}: false\n`,
     );
     const workspace = await sandbox.read('pnpm-workspace.yaml');

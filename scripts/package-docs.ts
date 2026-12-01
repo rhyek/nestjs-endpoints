@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Puts the docs an agent reads into the npm package: the site's `llms.txt` index and the Markdown
 // copy of every page, as `vitepress build` wrote them (docs/.vitepress/dist), under
-// packages/nestjs-endpoints/docs/. The agent rules file and skill the package installs point at
-// `node_modules/nestjs-endpoints/docs/llms.txt`, so the docs an agent reads are the installed
-// version's.
+// packages/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/: the docs of the skill that
+// `nestjs-endpoints skills sync` links into a repository, so the docs an agent reads are the
+// installed version's. The package exports them as `nestjs-endpoints/docs/*`.
 //
 //   pnpm build      # builds the library and the site, then runs this
 //
@@ -15,7 +15,7 @@ import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '..');
 const dist = path.join(root, 'docs/.vitepress/dist');
-const out = path.join(root, 'packages/nestjs-endpoints/docs');
+const out = path.join(root, 'packages/nestjs-endpoints/agent-skills/nestjs-endpoints/docs');
 
 const index = path.join(dist, 'llms.txt');
 if (!fs.existsSync(index)) {
@@ -58,5 +58,5 @@ if (broken.length > 0) {
 }
 
 console.log(
-  `package-docs: llms.txt and ${pages.length} pages written to packages/nestjs-endpoints/docs/`,
+  `package-docs: llms.txt and ${pages.length} pages written to ${path.relative(root, out)}/`,
 );

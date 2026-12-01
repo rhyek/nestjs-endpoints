@@ -1,6 +1,6 @@
 <!--
   Which of a page's three things a step of a diagram belongs to: a router, its subrouter, or
-  an endpoint under that one. `<Owner parent>teams</Owner>` is the name in that one's color,
+  an endpoint under that one. `<Owner parent>parent</Owner>` is the name in that one's color,
   the same wherever the page shows it. The name is the component's content, so the
   Markdown copy of a page (llms.txt) keeps it when the tag is removed.
 -->

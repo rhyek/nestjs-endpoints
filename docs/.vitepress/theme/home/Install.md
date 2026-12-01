@@ -8,8 +8,4 @@ npm install nestjs-endpoints zod
 pnpm add nestjs-endpoints zod
 ```
 
-```bash [yarn]
-yarn add nestjs-endpoints zod
-```
-
 :::

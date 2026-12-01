@@ -1,4 +1,5 @@
 ---
+# nestjs-endpoints-refactor skill v3.2.0 sha256:895684a419396a898ca2aa5a0ba8d04589d1c3419649372af857873b998e19d1 — managed by the nestjs-endpoints package; do not edit
 name: nestjs-endpoints-refactor
 description: Reworks this repo's nestjs-endpoints API to the recommended architecture - one `NestjsEndpoints.forRoot` with the root router and the clients, the resource in the path, routers with `context` for what a folder shares, self-contained endpoints, GET where it fits - and updates the generated clients and their callers. Runs only when asked.
 disable-model-invocation: true

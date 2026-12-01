@@ -28,10 +28,8 @@
     "!src/**/*.spec.ts",
     "!src/**/*.spec-d.ts",
     "dist",
-    "docs",
     "assets",
-    "skills",
-    "postinstall.js"
+    "agent-skills"
   ],
   "type": "module",
   "bin": {
@@ -43,7 +41,7 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./docs/*": "./docs/*"
+    "./docs/*": "./agent-skills/nestjs-endpoints/docs/*"
   },
   "sideEffects": [
     "./dist/node-version.js"
@@ -52,12 +50,12 @@
     "node": "^24.22.0 || >=26.9.0"
   },
   "scripts": {
-    "postinstall": "node ./postinstall.js",
     "dev": "tsdown --watch",
     "test": "vitest",
     "tscheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@clack/prompts": "^1.9.0",
     "@kubb/adapter-oas": "5.28.6",
     "@kubb/ast": "5.28.6",
     "@kubb/core": "5.28.6",

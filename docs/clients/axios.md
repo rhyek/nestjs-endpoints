@@ -22,10 +22,6 @@ npm install axios
 pnpm add axios
 ```
 
-```bash [yarn]
-yarn add axios
-```
-
 :::
 
 ## Create a client
