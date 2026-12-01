@@ -9,6 +9,7 @@ import Endpoint from './Endpoint.vue';
 import FlowLane from './flows/FlowLane.vue';
 import FlowPair from './flows/FlowPair.vue';
 import Owner from './flows/Owner.vue';
+import ScopeGraph from './flows/ScopeGraph.vue';
 import Layout from './Layout.vue';
 import BenchmarkChart from './performance/BenchmarkChart.vue';
 import BenchmarkStats from './performance/BenchmarkStats.vue';
@@ -32,6 +33,7 @@ export default {
     app.component('Owner', Owner);
     app.component('FlowLane', FlowLane);
     app.component('FlowPair', FlowPair);
+    app.component('ScopeGraph', ScopeGraph);
     app.component('RequestPipeline', RequestPipeline);
     app.component('ClientPipeline', ClientPipeline);
     app.component('BenchmarkChart', BenchmarkChart);

@@ -126,6 +126,10 @@ declares applies to every <Endpoint>endpoint</Endpoint> in its folder, to its
 its guards, interceptors and middleware, its `context`, its providers and imports, and its
 lifecycle hooks.
 
+<llm-exclude>
+<ScopeGraph />
+</llm-exclude>
+
 See [Router scope](./router-scope.md).
 
 ## What you get

@@ -15,14 +15,24 @@ declares applies to every <Endpoint>endpoint</Endpoint> in its folder, to its su
 theirs, and to nothing outside it. That holds for its guards, interceptors and middleware, its
 `context`, its providers and imports, and its lifecycle hooks.
 
-This page follows one folder, with a parent router, a child router under it, and one endpoint:
+<llm-exclude>
+<ScopeGraph />
+</llm-exclude>
+
+This page follows one folder, with a parent router and two child routers under it. The samples
+below are the parent, the `$childId/` router and its `edit` endpoint:
 
 ```
 src/endpoints/parent/
-├── router.ts          parent router
-└── $childId/
-    ├── router.ts      child router, the parent's subrouter()
-    └── endpoint.ts    endpoint
+├── router.ts              parent router
+├── $childId/
+│   ├── router.ts          child router, the parent's subrouter()
+│   ├── edit.endpoint.ts
+│   └── view.endpoint.ts
+└── other/
+    ├── router.ts          another child router
+    ├── list.endpoint.ts
+    └── create.endpoint.ts
 ```
 
 ::: code-group
@@ -53,7 +63,7 @@ export default parentRouter.subrouter({
 :::
 
 ```ts
-// src/endpoints/parent/$childId/endpoint.ts
+// src/endpoints/parent/$childId/edit.endpoint.ts
 import childRouter from './router.js';
 
 export default childRouter.mutation({
@@ -133,7 +143,7 @@ A request for the endpoint passes each one once, from the outer router in:
 <FlowPair>
 <FlowLane>
 
-**`POST /parent/:childId`**
+**`POST /parent/:childId/edit`**
 
 - Guards
   1. <Owner parent>parent</Owner> `ParentGuard`
@@ -167,7 +177,7 @@ Middleware runs first, before any guard, from the outer router in:
 <FlowPair>
 <FlowLane>
 
-**`POST /parent/:childId`**
+**`POST /parent/:childId/edit`**
 
 - Middleware
   1. <Owner parent>parent</Owner> `ParentMiddleware`
