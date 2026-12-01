@@ -27,9 +27,9 @@ intro:
     - label: Schemas
       value: 'input.quantity: number'
       details: Zod schemas parse the request before the handler runs, so it arrives typed. The response is checked against output as you type, and again before it is sent.
-    - label: Context
-      value: router.subrouter()
-      details: The routers of the folders above hand it their path parameters, providers, per-request values and guards, through every level. A file declares only what is its own.
+    - label: Router scope
+      value: orders/router.ts
+      details: The guards, middleware, providers and path parameters its folder declares once, for every endpoint in it, typed in the handler.
     - label: Client
       value: client.orders.create()
       details: A generated fetch or axios call and a React Query hook, typed from the same schemas.
@@ -53,12 +53,10 @@ context:
   row:
     eyebrow: Router scope
     title: Declare it once, on the router.
-    details: NestJS scopes a guard or an interceptor to the whole app, a controller or a method, and binds middleware to paths a module lists. A nestjs-endpoints router adds the scope between. The path parameters, providers, per-request values, guards, interceptors and middleware it declares reach every <span class="endpoint-term">endpoint</span> in its folder, typed, through as many levels of subrouters as your folders have, and nothing outside it.
+    details: A router is a scope. The path parameters, providers, per-request values, guards, interceptors and middleware it declares belong to its folder, to every <span class="endpoint-term">endpoint</span> in it and every subrouter below, typed in each handler. Each part of your API carries its own rules, written once, where they belong.
     linkText: Router scope
     link: /guide/router-scope
     moreLinks:
-      - text: Router context
-        link: /guide/router-context
       - text: Recommended architecture
         link: /guide/architecture
   files:
