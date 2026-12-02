@@ -23,6 +23,11 @@ type Parameter = {
   factory?: (data: unknown, context: ExecutionContext) => unknown;
 };
 
+/** NestJS's own parts of a request, by which its metadata names a parameter's: `<number>:<index>`. */
+const ROUTE_PARAMTYPES = Object.values(RouteParamtypes).filter(
+  (value): value is RouteParamtypes => typeof value === 'number',
+);
+
 /**
  * The parameters of `map`, read as NestJS reads a handler's: each decorator applied to a
  * parameter of a method no one calls, which leaves what it describes on the method.
@@ -43,7 +48,9 @@ function parametersOf(map: NonNullable<InjectOnRequestMap>): Parameter[] {
     return {
       ...parameter,
       key: keys[index]!,
-      type: name.includes(CUSTOM_ROUTE_ARGS_METADATA) ? type : Number(type),
+      type: name.includes(CUSTOM_ROUTE_ARGS_METADATA)
+        ? type
+        : ROUTE_PARAMTYPES.find((paramtype) => String(paramtype) === type)!,
       // Without the entries that are no pipe, as NestJS leaves them out: `cond && new Pipe()`.
       pipes: (pipes ?? []).filter(Boolean),
     };

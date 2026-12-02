@@ -4,7 +4,7 @@ import type { AppRequest, AppResponse } from './create-app';
 
 // The `req` and `res` of an async interceptor, in an app that declares its application type in
 // `Register`, as each test app does in its `create-app.ts`: those its adapter hands an endpoint.
-// These hold where the app is type-checked (`tscheck`), on each adapter: the tests only run.
+// These hold where the app is type-checked (`typecheck`), on each adapter: the tests only run.
 
 describe("an async interceptor's request and response, in an app that registers its type", () => {
   test("are the adapter's own, for a function written in a router's `interceptors`", () => {

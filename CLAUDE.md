@@ -37,7 +37,8 @@ root.
 | `pnpm dev`                    | Watches the library and test-app-express.                                                                                                 |
 | `pnpm test`                   | Builds, then runs every suite.                                                                                                            |
 | `./scripts/test.sh <suite>…`  | Runs some suites, after a build: `unit`, `express`, `fastify`, `node`, `react-query`, `example`, `journey`.                               |
-| `pnpm lint`, `pnpm format`    | oxlint and oxfmt. A pre-commit hook runs both on staged files.                                                                            |
+| `pnpm lint`, `pnpm format`    | oxlint and oxfmt (`lint:fix`, `format:check`). A pre-commit hook runs both on staged files, then every package's `typecheck`.             |
+| `pnpm -r --if-present typecheck` | Type-checks every package. Each builds or generates what it needs first: the library builds, the test apps generate their clients.     |
 | `pnpm docs:dev`               | Serves the documentation site.                                                                                                            |
 | `pnpm bench`                  | Runs the benchmarks.                                                                                                                      |
 

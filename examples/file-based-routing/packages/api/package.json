@@ -6,7 +6,7 @@
     "dev": "NODE_ENV=development node --watch --watch-preserve-output --import @oxc-node/core/register src/main.ts",
     "codegen": "nestjs-endpoints generate src/app.module.ts --import @oxc-node/core/register",
     "test": "vitest run",
-    "tscheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@nestjs/common": "^12.4.0",

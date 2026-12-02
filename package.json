@@ -9,14 +9,18 @@
     "bench": "node benchmarks/scripts/run.ts",
     "bench:breakdown": "node benchmarks/scripts/breakdown.ts",
     "build": "./scripts/build.sh && pnpm --filter nestjs-endpoints-docs build && node scripts/package-docs.ts",
-    "lint": "oxlint --disable-nested-config && oxfmt --check --disable-nested-config",
-    "format": "oxfmt --disable-nested-config",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "typecheck": "tsc --noEmit",
     "docs:dev": "./scripts/build.sh && dotenvx run -f .env.local --ignore=MISSING_ENV_FILE -- pnpm --filter nestjs-endpoints-docs dev",
     "docs:preview": "pnpm --filter nestjs-endpoints-docs preview",
+    "refresh": "pnpm install",
     "prepare": "simple-git-hooks"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm lint-staged"
+    "pre-commit": "pnpm lint-staged && pnpm -r --include-workspace-root --if-present typecheck"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "^2.38.2",
@@ -26,9 +30,9 @@
     "@types/node": "^26.6.6",
     "lint-staged": "^17.6.0",
     "simple-git-hooks": "^2.14.0",
-    "oxfmt": "^0.74.0",
-    "oxlint": "^1.89.0",
-    "oxlint-tsgolint": "^7.0.2005",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "reflect-metadata": "^0.2.2",
     "typescript": "7.1.0-beta",
     "zod": "^4.6.7"

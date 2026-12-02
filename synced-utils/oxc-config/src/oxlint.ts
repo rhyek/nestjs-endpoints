@@ -224,6 +224,16 @@ export const base = {
     // input off the wire (`String(data.id)`), a database row whose bigint arrives as a string or
     // whose timestamp arrives as a Date. The rule trusts the type, and would remove the guard.
     'typescript/no-unnecessary-type-conversion': 'off',
+    // TODO: `typescript/no-unsafe-class-instance-assignment` belongs in this list, with this reason:
+    // NestJS types its options objects as classes (`NestApplicationContextOptions`), so it fires on
+    // every `NestFactory.create(…, { … })` literal; it also fires on every object-literal test fake
+    // typed as a class (bank-bots' `BwCli` and `ScrapeRunStore`, medicitas' `Mailer` and
+    // `WhatsAppSender`), which is the rule working as designed, so weigh that case before turning
+    // it off everywhere. It is also slow (oxc-project/oxc#30586) and has open false positives
+    // (oxc-project/oxc#30685, oxc-project/tsgolint#1387). oxlint added it in
+    // 1.95, and an older oxlint refuses a config that names a rule it doesn't know, so it waits
+    // until every consumer is on oxlint 1.95 or newer. Until then each consumer turns it off in its
+    // own `oxlint.config.ts`; when it moves here, remove it from theirs.
 
     // ---------------------------------------------------------------------------------------
     // `typescript/consistent-type-imports` is DELIBERATELY NOT ENABLED. Do not turn it on here.

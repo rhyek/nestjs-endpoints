@@ -27,16 +27,16 @@ overrides:
 # pnpm 11 replaced `onlyBuiltDependencies` / `ignoredBuiltDependencies` with a
 # single `allowBuilds` map. Anything unlisted counts as unreviewed and fails the
 # install, so every package with a build script is decided here explicitly: the
-# one that fetches a native binary runs; the telemetry, donation and
-# version-switcher postinstalls do not.
+# one that fetches a native binary and the pre-commit hook's installer run; the
+# telemetry, donation and version-switcher postinstalls do not.
 allowBuilds:
   esbuild: true
   '@scarf/scarf': false
   # Its binary is an optional dependency; the script only looks for it.
   '@swc/core': false
   es5-ext: false
-  # The git hooks are set up by our own `prepare` script, so its postinstall is not needed.
-  simple-git-hooks: false
+  # Installs the pre-commit hook, which every worktree shares.
+  simple-git-hooks: true
   vue-demi: false
 
 # Kubb 5 ships several releases a day, so a current set of its packages rarely

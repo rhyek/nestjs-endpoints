@@ -52,8 +52,14 @@ jobs:
       # runner's paths fails here, before a release.
       - run: node scripts/check-source-maps.ts
 
-      # oxlint's type-aware rules, and the formatting check.
+      # oxlint, with its type-aware rules.
       - run: pnpm lint
+
+      - run: pnpm format:check
+
+      # Every package's type check, as the pre-commit hook runs it: each generates what it needs
+      # first, in dependency order.
+      - run: pnpm -r --include-workspace-root --if-present typecheck
 
       # The docs' snippets, which their samples are cut from, type-checked as a project.
       - run: pnpm --filter nestjs-endpoints-docs check

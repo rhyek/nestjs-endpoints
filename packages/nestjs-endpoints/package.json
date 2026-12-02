@@ -52,7 +52,7 @@
   "scripts": {
     "dev": "tsdown --watch",
     "test": "vitest",
-    "tscheck": "tsc --noEmit"
+    "typecheck": "tsdown && tsc --noEmit"
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
     "test": "vitest run",
-    "tscheck": "pnpm -r run tscheck"
+    "typecheck": "pnpm -r run typecheck"
   },
   "devDependencies": {
     "vitest": "^5.0.0"
