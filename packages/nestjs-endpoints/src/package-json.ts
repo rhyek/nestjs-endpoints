@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { findPackageJSON } from 'node:module';
+import { failure } from './failure';
 
 let version: string | undefined;
 
@@ -12,7 +13,7 @@ export function readOwnVersion(): string {
   if (version === undefined) {
     const file = findPackageJSON(import.meta.url);
     if (!file) {
-      throw new Error(`nestjs-endpoints: no package.json above ${import.meta.filename}.`);
+      throw failure(`no package.json above ${import.meta.filename}.`);
     }
     const pkg = JSON.parse(fs.readFileSync(file, 'utf8')) as { version?: string };
     version = pkg.version ?? '0.0.0';

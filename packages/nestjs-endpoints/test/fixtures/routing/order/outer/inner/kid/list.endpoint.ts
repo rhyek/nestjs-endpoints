@@ -1,3 +1,3 @@
 import router from './router';
 
-export default router.endpoint.query({ handler: () => null });
+export default router.query({ handler: () => null });

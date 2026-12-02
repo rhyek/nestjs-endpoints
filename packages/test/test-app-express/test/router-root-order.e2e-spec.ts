@@ -1,27 +1,18 @@
 import { INestApplication } from '@nestjs/common';
 import { NestjsEndpoints } from 'nestjs-endpoints';
 import request from 'supertest';
-import { OrderLog, OrderModule, recording } from '../src/company/order';
-import { appWithLog, each, noted, passed } from './order-log';
+import companyRouter from '../src/company/router';
+import { appWithLog, each, intercepted, noted, passed } from './order-log';
 
-const routers = ['root', 'company', 'resources', 'clients'];
+const routers = ['company', 'resources', 'clients'];
 
-// The root router of this app finds the company router, made with `create()`, in the folder
-// it looks in: its hooks, middleware, guards and interceptors come before that tree's.
+// The root router of this app is the company router, which finds its subrouters in its folder:
+// its hooks, middleware, guards and interceptors come before theirs.
 describe('the root router of an app, above a tree of routers it finds', () => {
   let app: INestApplication;
   let log: string[];
   beforeAll(async () => {
-    const root = NestjsEndpoints.forRoot({
-      router: {
-        rootDirectory: '../src/company',
-        imports: [OrderModule],
-        context: {
-          inject: { log: OrderLog },
-        },
-        ...recording('root'),
-      },
-    });
+    const root = NestjsEndpoints.forRoot({ router: companyRouter });
     ({ app, log } = await appWithLog([root]));
   });
   afterAll(async () => {
@@ -32,7 +23,7 @@ describe('the root router of an app, above a tree of routers it finds', () => {
     expect(noted(log, routers, 'init')).toEqual(each(routers, 'init'));
   });
 
-  test('has its middleware, guards and interceptors run first for a request three routers down', async () => {
+  test('has its middleware, guards and interceptors run first for a request two routers down', async () => {
     log.length = 0;
     await request(app.getHttpServer()).post('/company/resources/clients/list').expect(200);
     expect(log).toEqual(passed(routers, 'clients handler'));
@@ -45,9 +36,9 @@ describe('the root router of an app, above a tree of routers it finds', () => {
       ...each(routers, 'middleware'),
       ...each(routers, 'guard'),
       'endpoint guard',
-      ...each(routers, 'interceptor before'),
+      ...intercepted.before(routers),
       'guarded handler',
-      ...each(routers.toReversed(), 'interceptor after'),
+      ...intercepted.after(routers),
     ]);
   });
 

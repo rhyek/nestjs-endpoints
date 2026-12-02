@@ -7,7 +7,7 @@ import {
   VERSION_NEUTRAL,
   VersioningType,
 } from '@nestjs/common';
-import { isUnder, routesOf, underBase, underPattern, unversionedVersion } from './route-paths';
+import { isUnder, routesOf, underPattern, unversionedVersion } from './route-paths';
 
 describe('the one pattern a router applies its middleware to', () => {
   test.each([
@@ -131,20 +131,6 @@ describe('the versions an app serves a route without one under', () => {
     expect(
       unversionedVersion({ type: VersioningType.HEADER, header: 'v', defaultVersion: '1' }),
     ).toBeUndefined();
-  });
-});
-
-describe('a path a router gives from its base path, as its `exclude` has them', () => {
-  test.each([
-    ['recipes', 'list', 'recipes/list'],
-    ['recipes', '/list', 'recipes/list'],
-    ['recipes', 'list/', 'recipes/list'],
-    ['venues/:venueId', 'tables/:tableId/view', 'venues/:venueId/tables/:tableId/view'],
-    // A router at the root.
-    ['', 'list', 'list'],
-    ['', '/list', 'list'],
-  ])('under %j, %j is %j', (basePath, path, whole) => {
-    expect(underBase(basePath, path)).toBe(whole);
   });
 });
 

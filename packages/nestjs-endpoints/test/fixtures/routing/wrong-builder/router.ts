@@ -1,7 +1,7 @@
-import { EndpointRouter } from '../../../../src/endpoint-router';
+import { router } from '../../../../src/endpoint-router';
 import { Access } from '../context/access';
 
-export default EndpointRouter.create({
+export default router({
   providers: [Access],
   context: {
     inject: { access: Access },

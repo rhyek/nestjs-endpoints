@@ -83,8 +83,25 @@ const completionRoom = {
 // always-open popup with nothing in it, which shows as a second arrow beside the box's own. The
 // span keeps the box's arrow under the middle of the name: the renderer reads the name's length
 // from an element's text.
+//
+// The box starts under the name, so a long type on a name far to the right would run past the
+// block's right edge and scroll. It moves left until it fits in the 66 columns a block shows
+// (the width scripts/check-code-width.ts holds the code to), and its arrow moves right by as
+// much, to stay under the name.
 type HastNode = { type: string; [key: string]: unknown };
+type LineQuery = NonNullable<ReturnType<typeof rendererFloatingVue>['lineQuery']>;
+type ShownNode = ReturnType<LineQuery>[number];
+const shownColumns = 66;
 const lineQueries = rendererFloatingVue({ queryRendering: 'line' });
+const lineQuery: LineQuery = lineQueries.lineQuery!;
+
+/** The text of a tree of nodes, as its lines show it. */
+function textOf(nodes: ShownNode[]): string {
+  return nodes
+    .map((n) => (n.type === 'text' ? n.value : n.type === 'element' ? textOf(n.children) : ''))
+    .join('');
+}
+
 const twoslashRenderer = {
   ...lineQueries,
   nodeQuery: (_query: unknown, node: HastNode) => ({
@@ -93,12 +110,34 @@ const twoslashRenderer = {
     properties: {},
     children: [node],
   }),
+  lineQuery(this: ThisParameterType<LineQuery>, ...args: Parameters<LineQuery>) {
+    const lines = lineQuery.apply(this, args);
+    const [line] = lines;
+    const [indent, box] = line?.type === 'element' ? line.children : [];
+    if (indent?.type !== 'text' || box?.type !== 'element') {
+      return lines;
+    }
+    const [arrow, ...content] = box.children;
+    // The type's longest line, and the box's padding, about a column on each side.
+    const width =
+      Math.max(
+        ...textOf(content)
+          .split('\n')
+          .map((l) => l.length),
+      ) + 2;
+    const column = indent.value.length;
+    const shift = Math.min(column, Math.max(0, column + width - shownColumns));
+    if (shift > 0 && arrow?.type === 'element') {
+      indent.value = ' '.repeat(column - shift);
+      arrow.properties.style = `left: calc(1em + ${shift}ch)`;
+    }
+    return lines;
+  },
 };
 
 export default defineConfig({
   title: 'nestjs-endpoints',
-  description:
-    'Write each NestJS endpoint as one file: its folder gives it a URL, its routers give it path parameters, providers and guards, and its Zod schemas give it validation and a typed axios or React Query client.',
+  description: 'Small files, serious APIs. End-to-end type safety, built on NestJS controllers.',
   cleanUrls: true,
   lastUpdated: false,
   sitemap: { hostname: site },
@@ -163,6 +202,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/getting-started', activeMatch: '^/guide/' },
       { text: 'Clients', link: '/clients/codegen', activeMatch: '^/clients/' },
       { text: 'Reference', link: '/reference/endpoint', activeMatch: '^/reference/' },
+      { text: 'Recipes', link: '/recipes/tanstack-form', activeMatch: '^/recipes/' },
       { text: 'AI agents', link: '/ai/overview', activeMatch: '^/ai/' },
       { text: 'Changelog', link: `${repo}/blob/main/CHANGELOG.md` },
     ],
@@ -173,7 +213,6 @@ export default defineConfig({
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Why nestjs-endpoints', link: '/guide/why' },
           { text: 'How it fits NestJS', link: '/guide/nestjs' },
-          { text: 'Improvements on NestJS', link: '/guide/improvements' },
           { text: 'Performance', link: '/guide/performance' },
         ],
       },
@@ -181,10 +220,8 @@ export default defineConfig({
         text: 'Endpoints',
         items: [
           { text: 'Writing an endpoint', link: '/guide/endpoints' },
-          { text: 'Type safety', link: '/guide/type-safety' },
-          { text: 'Responses', link: '/guide/responses' },
-          { text: 'Dependency injection', link: '/guide/dependency-injection' },
-          { text: 'State and lifecycle', link: '/guide/state-and-lifecycle' },
+          { text: 'Typed result unions', link: '/guide/result-unions' },
+          { text: 'A full endpoint', link: '/guide/full-endpoint' },
         ],
       },
       {
@@ -192,18 +229,29 @@ export default defineConfig({
         items: [
           { text: 'File-based routing', link: '/guide/file-based-routing' },
           { text: 'Routers', link: '/guide/routers' },
-          { text: 'What flows down', link: '/guide/what-flows-down' },
-          { text: 'Router context', link: '/guide/router-context' },
-          { text: 'Explicit paths', link: '/guide/explicit-paths' },
+          { text: 'Router scope', link: '/guide/router-scope' },
+        ],
+      },
+      // What endpoints and routers both declare.
+      {
+        text: 'Building blocks',
+        items: [
+          { text: 'Dependency injection', link: '/guide/dependency-injection' },
+          { text: 'Async interceptors', link: '/guide/async-interceptors' },
+          { text: 'State and lifecycle', link: '/guide/state-and-lifecycle' },
         ],
       },
       {
         text: 'Clients',
         items: [
           { text: 'Generating clients', link: '/clients/codegen' },
+          { text: 'Architecture', link: '/clients/architecture' },
+          { text: 'Calling the API', link: '/clients/calls' },
+          { text: 'fetch', link: '/clients/fetch' },
           { text: 'axios', link: '/clients/axios' },
           { text: 'React Query', link: '/clients/react-query' },
           { text: 'Namespaces', link: '/clients/namespaces' },
+          { text: 'Descriptions', link: '/clients/descriptions' },
           { text: 'OpenAPI', link: '/clients/openapi' },
         ],
       },
@@ -218,10 +266,7 @@ export default defineConfig({
       },
       {
         text: 'AI agents',
-        items: [
-          { text: 'Built for agents', link: '/ai/overview' },
-          { text: 'Agent playbook', link: '/ai/playbook' },
-        ],
+        items: [{ text: 'Built for agents', link: '/ai/overview' }],
       },
       {
         text: 'Reference',
@@ -229,8 +274,13 @@ export default defineConfig({
           { text: 'Endpoint options', link: '/reference/endpoint' },
           { text: 'Router options', link: '/reference/router' },
           { text: 'Exports', link: '/reference/exports' },
+          { text: 'Node.js versions', link: '/reference/node-versions' },
           { text: 'Troubleshooting', link: '/reference/troubleshooting' },
         ],
+      },
+      {
+        text: 'Recipes',
+        items: [{ text: 'Forms with TanStack Form', link: '/recipes/tanstack-form' }],
       },
     ],
     socialLinks: [
@@ -244,14 +294,22 @@ export default defineConfig({
   },
 
   // llms.txt, llms-full.txt and a Markdown copy of every page, generated from the same files.
-  // scripts/package-docs.ts copies them into the npm package, where the agent rules file and
-  // skill the package installs point. The index opens by sending a coding agent to the playbook,
-  // so whatever points an agent at llms.txt names this one file.
+  // scripts/package-docs.ts copies them into the npm package, into the docs of the skill
+  // `nestjs-endpoints skills sync` links. The index opens by sending a coding agent to the
+  // playbook, so whatever points an agent at llms.txt names this one file.
   vite: {
     server: publicOrigin && { allowedHosts: [publicOrigin.hostname] },
     plugins: [
       llmstxt({
-        ignoreFiles: ['.vitepress/**', 'snippets/**', 'node_modules/**'],
+        ignoreFiles: [
+          '.vitepress/**',
+          'snippets/**',
+          'node_modules/**',
+          // A page that only sends its old URL on.
+          'guide/what-flows-down.md',
+          'guide/router-context.md',
+          'guide/responses.md',
+        ],
         customLLMsTxtTemplate: [
           '# {title}',
           '{description}',

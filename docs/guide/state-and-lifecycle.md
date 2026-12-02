@@ -1,22 +1,24 @@
 ---
-description: Give an endpoint its own state, helper methods and NestJS lifecycle hooks with properties, methods and lifecycle, and reach them from this.
+description: Give an endpoint or a router its own state, helper methods and NestJS lifecycle hooks with properties, methods and lifecycle, and reach them from this.
 ---
 
 # State and lifecycle
 
-An endpoint is a class NestJS makes once, as it does a controller, so it can keep state between
-requests, split its work into methods, and run code as the app starts and stops, with
-`properties`, `methods` and `lifecycle`.
+Endpoints and routers are classes NestJS makes once, as it does a controller, so each can keep
+state between requests, split its work into methods, and run code as the app starts and stops,
+with `properties`, `methods` and `lifecycle`. The samples here are endpoints;
+[a router](#router) takes the same three options.
 
 ```ts twoslash
 // @filename: src/endpoints/products/$productId.price.sample.ts
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { DbService } from '../../db/db.service.js';
 import { products } from '../../db/schema.js';
+import router from '../router.js';
 // ---cut---
 // src/endpoints/products/$productId.price.endpoint.ts
-export default endpoint.query({
-  params: z.object({ productId: z.string() }),
+export default router.query({
+  path: z.object({ productId: z.string() }),
   output: z.object({ price: z.number().nullable() }),
   inject: { db: DbService },
   properties: () => ({ prices: new Map<string, number>() }),
@@ -33,8 +35,8 @@ export default endpoint.query({
       await this.load();
     },
   },
-  handler({ params }) {
-    return { price: this.prices.get(params.productId) ?? null };
+  handler({ path }) {
+    return { price: this.prices.get(path.productId) ?? null };
   },
 });
 ```
@@ -71,15 +73,15 @@ called as a controller's are:
 
 | Hook | Called |
 | --- | --- |
-| `onModuleInit` | Once the endpoint's module has its dependencies. |
-| `onApplicationBootstrap` | Once every module has started. |
-| `onModuleDestroy` | When the app is told to stop. |
-| `beforeApplicationShutdown` | Before connections close. |
-| `onApplicationShutdown` | After connections close. |
+| [`onModuleInit`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | Once the endpoint's module has its dependencies. |
+| [`onApplicationBootstrap`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | Once every module has started. |
+| [`onModuleDestroy`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | When the app is told to stop. |
+| [`beforeApplicationShutdown`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | Before connections close. |
+| [`onApplicationShutdown`](https://docs.nestjs.com/fundamentals/lifecycle-events#lifecycle-events-1) | After connections close. |
 
 The three shutdown hooks run only when the app has
 [shutdown hooks enabled](https://docs.nestjs.com/fundamentals/lifecycle-events#application-shutdown)
-or is closed with `app.close()`.
+or is closed with [`app.close()`](https://docs.nestjs.com/fundamentals/lifecycle-events#application-shutdown).
 
 ## `this`
 
@@ -88,12 +90,12 @@ endpoint's instance as `this`:
 
 | On `this` | From |
 | --- | --- |
-| Providers | `inject`, the endpoint's and its [router's](./router-context.md) |
+| Providers | `inject`, the endpoint's and its [router's](./routers.md#router-context) |
 | Fields | `properties` |
 | Methods | `methods` |
 
-What a request gives stays in the handler's argument: `params`, `query`, `input` and everything
-from `injectOnRequest`. TypeScript types `this` under `strict` or `noImplicitThis`.
+What a request gives stays in the handler's argument: `path`, `query`, `headers`, `input` and everything
+from `injectOnRequest`. TypeScript types `this` under [`strict`](https://www.typescriptlang.org/tsconfig/#strict) or [`noImplicitThis`](https://www.typescriptlang.org/tsconfig/#noImplicitThis).
 
 ## An endpoint made for each request
 
@@ -102,7 +104,13 @@ of its own or of the app's, depends on a request-scoped provider. Its `propertie
 for each request too, so they hold nothing between requests. A router's guard or interceptor
 that does is made for each request itself, and the endpoints under it once.
 
-## On a router
+## On a router {#router}
 
-A router takes the same three options, for code that belongs to a whole folder. See
-[A router's own hooks and state](./routers.md#own).
+A router takes the same three options, for code that belongs to a whole folder, such as
+checking a connection before any of its endpoints serves a request:
+
+- **Its `this` has its own `inject`**, the top-level one, with its `properties` and `methods`.
+  The endpoints under it have none of them.
+- **It starts before the routers and endpoints under it**, and stops after them.
+
+See [A router's own hooks and state](./routers.md#own).

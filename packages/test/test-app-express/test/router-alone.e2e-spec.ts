@@ -7,9 +7,9 @@ import { appWithLog, each, noted, passed } from './order-log';
 const lineage = ['company', 'resources', 'clients'];
 const routers = [...lineage, 'archive'];
 
-// This file loads the child before anything loads its parents: what it has of them, it
+// This file loads the subrouter before anything loads its parents: what it has of them, it
 // brings itself.
-describe('a child router an app loads by itself', () => {
+describe('a subrouter an app loads by itself', () => {
   let app: INestApplication;
   let log: string[];
   beforeAll(async () => {
@@ -53,7 +53,7 @@ describe('a child router an app loads by itself', () => {
   });
 });
 
-describe('the whole tree, in an app after one that loaded the child by itself', () => {
+describe('the whole tree, in an app after one that loaded the subrouter by itself', () => {
   let app: INestApplication;
   let log: string[];
   beforeAll(async () => {
@@ -67,7 +67,7 @@ describe('the whole tree, in an app after one that loaded the child by itself', 
     expect(noted(log, routers, 'init')).toEqual(each(routers, 'init'));
   });
 
-  test('applies to the child what it applied by itself, once', async () => {
+  test('applies to the subrouter what it applied by itself, once', async () => {
     log.length = 0;
     await request(app.getHttpServer()).post('/company/resources/clients/list').expect(200);
     expect(log).toEqual(passed(lineage, 'clients handler'));

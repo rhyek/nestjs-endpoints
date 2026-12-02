@@ -1,14 +1,15 @@
 import { Headers, INestApplication } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants.js';
 import { Test } from '@nestjs/testing';
-import { decorated, EndpointRouter } from 'nestjs-endpoints';
+import { decorated, router } from 'nestjs-endpoints';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
-import misroutedRouter from '../src/misrouted/router.module';
+import misroutedRouter from '../src/misrouted/router';
 import { AuditService } from '../src/workspace/audit.service';
-import workspaceRouter from '../src/workspace/router.module';
+import workspaceRouter from '../src/workspace/router';
 import { WorkspaceService } from '../src/workspace/workspace.service';
 import { appWith } from './app-with';
+import { shown } from './shown';
 
 describe('inject and injectOnRequest on a router', () => {
   let app: INestApplication;
@@ -23,7 +24,7 @@ describe('inject and injectOnRequest on a router', () => {
   // Imported once the app is built: an endpoint file evaluated outside any
   // router keeps the default path it is given then.
   const membersList = async () =>
-    (await import('../src/workspace/endpoints/members/list.endpoint')).default;
+    (await import('../src/workspace/_endpoints/members/list.endpoint')).default;
 
   test('a router injects into the endpoints it owns, with their own injections', async () => {
     await req.post('/workspace/whoami').set('x-tenant', 't1').set('user-agent', 'ua').expect(200, {
@@ -41,23 +42,11 @@ describe('inject and injectOnRequest on a router', () => {
       .expect(200, { workspace: 'acme', tenant: 't1' });
   });
 
-  test("deprecated injectAtRequest merges with the router's injectOnRequest", async () => {
-    await req
-      .post('/workspace/legacy')
-      .set('x-tenant', 't1')
-      .set('user-agent', 'ua')
-      .expect(200, { tenant: 't1', agent: 'ua' });
-  });
-
-  test('a router lists endpoints built with its own endpoint through a callback', async () => {
-    await req.post('/team/roster').expect(200, { team: 'core' });
-    await req.post('/team/lead').expect(200, { team: 'core', lead: 'ada' });
-  });
-
-  test("a nested router's endpoints get none of the parent's injections", async () => {
+  test("a subrouter's endpoints get its parent's injections, beside its own", async () => {
     await req
       .post('/workspace/billing/invoice')
-      .expect(200, { billing: 'billing', hasWorkspace: false });
+      .set('x-tenant', 't1')
+      .expect(200, { billing: 'billing', workspace: 'acme', tenant: 't1' });
   });
 
   test("invoke() sees the router's inject", async () => {
@@ -73,13 +62,13 @@ describe('inject and injectOnRequest on a router', () => {
     });
   });
 
-  test("an endpoint built with the router's endpoint gets its path from its own file", async () => {
+  test("an endpoint built with the router's query() gets its path from its own file", async () => {
     expect(Reflect.getMetadata(PATH_METADATA, await membersList())).toBe('workspace/members/list');
   });
 
   test('an endpoint may declare a key its router injects, and its own wins', () => {
-    workspaceRouter.endpoint.query({
-      path: 'types-only',
+    workspaceRouter.query({
+      route: 'types-only',
       inject: { tenant: AuditService },
       injectOnRequest: { workspace: decorated<number>(Headers('x-workspace')) },
       handler: (params) => {
@@ -91,8 +80,8 @@ describe('inject and injectOnRequest on a router', () => {
   });
 
   test('the handler sees the router keys, with its own or none', () => {
-    workspaceRouter.endpoint.query({
-      path: 'types-only',
+    workspaceRouter.query({
+      route: 'types-only',
       injectOnRequest: { agent: decorated<string>(Headers('user-agent')) },
       handler: (params) => {
         expectTypeOf(params.workspace).toEqualTypeOf<WorkspaceService>();
@@ -101,8 +90,8 @@ describe('inject and injectOnRequest on a router', () => {
         return null;
       },
     });
-    workspaceRouter.endpoint.query({
-      path: 'types-only',
+    workspaceRouter.query({
+      route: 'types-only',
       handler: (params) => {
         expectTypeOf(params.workspace).toEqualTypeOf<WorkspaceService>();
         expectTypeOf(params.tenant).toEqualTypeOf<string>();
@@ -112,13 +101,12 @@ describe('inject and injectOnRequest on a router', () => {
   });
 
   test("a router with only injectOnRequest adds it to the handler's own inject", () => {
-    EndpointRouter.create({
-      endpoints: [],
+    router({
       context: {
         injectOnRequest: { tenant: decorated<string>(Headers('x-tenant')) },
       },
-    }).endpoint.query({
-      path: 'types-only',
+    }).query({
+      route: 'types-only',
       inject: { workspace: WorkspaceService },
       handler: (params) => {
         expectTypeOf(params.workspace).toEqualTypeOf<WorkspaceService>();
@@ -128,10 +116,9 @@ describe('inject and injectOnRequest on a router', () => {
     });
   });
 
-  test("a router without injections builds an endpoint as the package's endpoint does", async () => {
-    const plain = EndpointRouter.create({ endpoints: [] }).endpoint;
-    const built = plain.query({
-      path: 'types-only',
+  test('a router without injections builds an endpoint with only its own', () => {
+    router().query({
+      route: 'types-only',
       inject: { workspace: WorkspaceService },
       handler: (params) => {
         expectTypeOf(params.workspace).toEqualTypeOf<WorkspaceService>();
@@ -139,27 +126,19 @@ describe('inject and injectOnRequest on a router', () => {
         return null;
       },
     });
-    // Any router may own it: one built with a router's injections is owned by that router.
-    const elsewhere = await EndpointRouter.create({ basePath: 'elsewhere', endpoints: [built] });
-    expect(elsewhere.controllers).toEqual([built]);
-    expect(Reflect.getMetadata(PATH_METADATA, built)).toBe('/elsewhere/types-only');
   });
 });
 
-describe("an endpoint built with another router's endpoint", () => {
+describe("an endpoint built with another router's query()", () => {
   test('fails startup in the router that discovers it', async () => {
     await expect(
       Test.createTestingModule({ imports: [misroutedRouter] }).compile(),
     ).rejects.toThrow(
-      /borrowed\.endpoint[\s\S]*workspace[/\\]router\.module[\s\S]*misrouted[/\\]router\.module/,
-    );
-  });
-
-  test('fails startup in a router that lists it in endpoints', async () => {
-    const { default: whoami } = await import('../src/workspace/endpoints/whoami.endpoint');
-    const listed = EndpointRouter.create({ endpoints: [whoami] });
-    await expect(Test.createTestingModule({ imports: [listed] }).compile()).rejects.toThrow(
-      /whoami\.endpoint[\s\S]*workspace[/\\]router\.module[\s\S]*router-injections\.e2e-spec/,
+      `nestjs-endpoints: ${shown('src/misrouted/_endpoints/borrowed.endpoint.ts')} is in the ` +
+        `folder of ${shown('src/misrouted/router.ts')} but is built with ` +
+        `${shown('src/workspace/router.ts')}. Build it with the router of its folder:\n\n` +
+        "  import router from '../router';\n\n" +
+        '  export default router.query({ ... });',
     );
   });
 });

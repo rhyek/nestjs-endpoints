@@ -2,7 +2,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { appWith } from './app-with';
 
-describe('guards option on EndpointRouter.create', () => {
+describe('guards option on router()', () => {
   async function setup() {
     const { app } = await appWith([AppModule]);
     return { app, req: request(app.getHttpServer()) };

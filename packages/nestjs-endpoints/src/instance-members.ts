@@ -1,4 +1,5 @@
 import type { Type } from '@nestjs/common';
+import { failure } from './failure';
 import { declaresHooks } from './hook-scopes';
 import { injectInto, type InjectProvidersMap } from './injections';
 
@@ -56,7 +57,7 @@ export type InstanceOptions<Injections, Properties, Methods, Own extends string>
    * what is injected, in a hook written as a method.
    *
    * ```ts
-   * endpoint.query({
+   * router.query({
    *   inject: { cache: CacheService },
    *   lifecycle: {
    *     async onModuleInit() {
@@ -79,7 +80,7 @@ export type InstanceOptions<Injections, Properties, Methods, Own extends string>
    * as its `this`.
    *
    * ```ts
-   * endpoint.query({
+   * router.query({
    *   properties: () => ({ cache: new Map<number, User>() }),
    *   handler({ input }) {
    *     return this.cache.get(input.id);
@@ -100,7 +101,7 @@ export type InstanceOptions<Injections, Properties, Methods, Own extends string>
    * `properties` and what is injected.
    *
    * ```ts
-   * endpoint.query({
+   * router.query({
    *   inject: { users: UsersService },
    *   methods: {
    *     find(id: number) {
@@ -119,6 +120,21 @@ export type InstanceOptions<Injections, Properties, Methods, Own extends string>
     ]: `\`${K & string}\` is already a member of \`this\``;
   };
 } & ThisType<Injections & Properties & Methods>;
+
+/**
+ * Why an instance whose own members are `own` has a member named `name` before any it declares,
+ * with `holder` naming the instance in the reason; none when it has none of that name.
+ */
+export function memberItHas(
+  name: string,
+  own: readonly string[],
+  holder: string,
+): string | undefined {
+  if (own.includes(name) || name === 'constructor') {
+    return `a name ${holder} has`;
+  }
+  return (LIFECYCLE_HOOKS as readonly string[]).includes(name) ? 'a lifecycle hook' : undefined;
+}
 
 type Declared = { lifecycle?: unknown; properties?: unknown; methods?: unknown };
 
@@ -155,7 +171,7 @@ export function declaredMembers(
   },
 ): InstanceMembers {
   const { at, owner } = names;
-  const fail = (message: string) => new Error(`${at}: ${message}`);
+  const fail = (message: string) => failure(`${at}: ${message}`);
   const twice = (option: string, name: string, reason: string) =>
     fail(`\`${option}\` declares \`${name}\`, ${reason}: \`this\` has one member of each name.`);
   const { lifecycle = {} } = declared;
@@ -176,13 +192,7 @@ export function declaredMembers(
       throw fail(`\`lifecycle.${hook}\` must be a function.`);
     }
   }
-  /** Why the instance has a member of that name before any it declares. */
-  const itsOwn = (name: string): string | undefined => {
-    if (names.own.includes(name) || name === 'constructor') {
-      return `a name the ${owner} has`;
-    }
-    return (LIFECYCLE_HOOKS as readonly string[]).includes(name) ? 'a lifecycle hook' : undefined;
-  };
+  const itsOwn = (name: string) => memberItHas(name, names.own, `the ${owner}`);
   // NestJS sets what is injected on the instance, over a method or a hook of that name.
   for (const name of names.injected) {
     const reason = itsOwn(name);

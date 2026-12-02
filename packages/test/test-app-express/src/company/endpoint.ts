@@ -1,7 +1,7 @@
 import router from './router';
 
 // Served at the router's own base path, `/company`.
-export default router.endpoint.query({
+export default router.query({
   handler() {
     return 'at the base path';
   },

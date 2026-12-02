@@ -1,4 +1,39 @@
-// How a file or folder name reads as URL segments, in file-based routing.
+// How a file or folder name reads as URL segments, in file-based routing, and how a route is
+// written: its segments joined by `/`, with none at either end.
+
+import path from 'node:path';
+
+/**
+ * The route of `parts`, each a path with or without slashes at its ends: their segments joined
+ * by `/`, with none at either end. The root is `''`.
+ */
+export function joinRoute(...parts: string[]): string {
+  return parts.flatMap((part) => part.split('/').filter(Boolean)).join('/');
+}
+
+/**
+ * An endpoint file's route: its router's base path, the folders between the file and its
+ * router's folder, leaving out `_`-prefixed ones, then the file's name unless it is
+ * `endpoint.ts`.
+ */
+export function fileRoute(folder: string, basePath: string, file: string): string {
+  const stop = path.resolve(folder);
+  const folderSegments: string[] = [];
+  for (
+    let dir = path.dirname(file);
+    dir !== stop && dir !== path.parse(dir).root;
+    dir = path.dirname(dir)
+  ) {
+    const name = path.basename(dir);
+    if (!name.startsWith('_')) {
+      folderSegments.unshift(...expandUrlSegment(name));
+    }
+  }
+  const basename = path.basename(file, path.extname(file));
+  const fileSegments =
+    basename === 'endpoint' ? [] : expandUrlSegment(basename.split('.endpoint')[0]!);
+  return joinRoute(basePath, ...folderSegments, ...fileSegments);
+}
 
 /**
  * Expand one filename-derived path segment into one or more URL segments.

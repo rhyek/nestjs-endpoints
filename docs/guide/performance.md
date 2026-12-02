@@ -45,9 +45,9 @@ One API, written twice:
 
 | | nestjs-endpoints | NestJS |
 | --- | --- | --- |
-| Routes | `endpoint.query()` and `endpoint.mutation()` | `@Controller()` classes |
-| Requests | `params`, `query` and `input` schemas | `@Param({ schema })`, `@Query({ schema })` and `@Body({ schema })`, with the global `StandardSchemaValidationPipe` |
-| Responses | An `output` schema | `StandardSchemaSerializerInterceptor`, with `@SerializeOptions({ schema })` on each handler |
+| Routes | A router's `query()` and `mutation()` | [`@Controller()`](https://docs.nestjs.com/controllers#routing) classes |
+| Requests | `path`, `query` and `input` schemas | [`@Param({ schema })`](https://docs.nestjs.com/controllers#request-object), [`@Query({ schema })`](https://docs.nestjs.com/controllers#request-object) and [`@Body({ schema })`](https://docs.nestjs.com/controllers#request-object), with the global [`StandardSchemaValidationPipe`](https://docs.nestjs.com/application/validation#schema-based-validation) |
+| Responses | An `output` schema | [`StandardSchemaSerializerInterceptor`](https://docs.nestjs.com/application/serialization#schema-based-serialization), with [`@SerializeOptions({ schema })`](https://docs.nestjs.com/application/serialization#schema-based-serialization) on each handler |
 
 The controllers are set up as the NestJS docs describe, and an <Endpoint>endpoint</Endpoint> is
 a NestJS controller too. Both apps use the same schemas and handler bodies, and every `200`
@@ -60,7 +60,7 @@ same in each. The difference is what a request passes through to get to them:
 
 - **A controller validates through NestJS's request pipeline.** Every pipe gets every argument
   and picks which to validate, and an interceptor wraps the handler.
-- **An <Endpoint>endpoint</Endpoint> calls each schema on its own value**, with `safeParse` in
+- **An <Endpoint>endpoint</Endpoint> calls each schema on its own value**, with [`safeParse`](https://zod.dev/basics#handling-errors) in
   its handler, so it needs neither.
 
 <RequestPipeline />
@@ -81,8 +81,8 @@ controller app, to the nearest 5%:
 | **Removing prototype keys** | **10%** | **20%** |
 
 - **Removing prototype keys is a safety step of the schema pipe.** An endpoint leaves those keys
-  to Zod: a `z.object()` drops them, a `z.looseObject()` or a `z.record()` keeps `prototype` and
-  `constructor`, and `z.any()` keeps all three.
+  to Zod: a [`z.object()`](https://zod.dev/api#objects) drops them, a [`z.looseObject()`](https://zod.dev/api#zlooseobject) or a [`z.record()`](https://zod.dev/api#zrecord) keeps `prototype` and
+  `constructor`, and [`z.any()`](https://zod.dev/api#unknown) keeps all three.
 - **The validation is not what is slow.** A controller that calls the same Zod schemas in its
   handler, with no pipe and no interceptor, is about as fast as an <Endpoint>endpoint</Endpoint>.
 

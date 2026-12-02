@@ -12,6 +12,11 @@ async function bootstrap() {
         type: 'axios',
         outputFile: process.cwd() + '/generated/axios-client.ts',
       },
+      // The same, sending through fetch.
+      {
+        type: 'fetch',
+        outputFile: process.cwd() + '/generated/fetch-client.ts',
+      },
       {
         type: 'react-query',
         outputFile: process.cwd() + '/generated/react-query-client.tsx',

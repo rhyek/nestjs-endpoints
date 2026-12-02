@@ -31,11 +31,23 @@ export default defineConfig({
       files: ['packages/nestjs-endpoints/**'],
       rules: {
         'eslint/no-console': 'error',
-        // The public types are generic plumbing: `EndpointResponse<Status = any, Body = any>`,
-        // conditional types that resolve to `any`. `unknown` there would change what consumers'
+        // The public types are generic plumbing: generic defaults and conditional types that
+        // resolve to `any`. `unknown` there would change what consumers'
         // code type-checks against.
         'typescript/no-explicit-any': 'off',
       },
+    },
+    {
+      // The axios client's runtime, a template the package copies into a generated folder, where
+      // axios is installed. The package doesn't install it, so its types read as `any` here.
+      files: ['packages/nestjs-endpoints/assets/templates/axios-runtime.ts'],
+      rules: { 'typescript/no-redundant-type-constituents': 'off' },
+    },
+    {
+      // The test apps' specs, which import the clients the test apps generate. CI lints before
+      // it generates them, when their types read as `any`.
+      files: ['packages/test/*/test/**'],
+      rules: { 'typescript/no-redundant-type-constituents': 'off' },
     },
     {
       // The `nestjs-endpoints` bin is the one place in the package that is supposed to talk to a
@@ -44,8 +56,8 @@ export default defineConfig({
       rules: { 'eslint/no-console': 'off' },
     },
     {
-      // The library keeps its renamed APIs as deprecated aliases, and the specs and test apps
-      // exercise them to keep them working.
+      // The specs and test apps use APIs their dependencies deprecate (Zod's `z.string().email()`,
+      // TanStack Query's `fetchQuery`, Kubb's `defineGenerator`), as the apps they stand for do.
       files: ['**/*.spec.ts', '**/*.spec.tsx', 'packages/test/**'],
       rules: { 'typescript/no-deprecated': 'off' },
     },

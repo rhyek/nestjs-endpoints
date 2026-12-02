@@ -18,7 +18,7 @@ Publishing uses npm **trusted publishing** (OIDC): no npm token is stored anywhe
 
    ### Features
 
-   - **What changed.** See [the README](README.md#setup).
+   - **What changed.** See [Getting started](docs/guide/getting-started.md).
    ```
 
    A prerelease heading (`## 4.0.0-beta.1`) is published under the npm dist-tag named by its

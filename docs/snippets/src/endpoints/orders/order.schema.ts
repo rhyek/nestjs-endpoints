@@ -1,4 +1,4 @@
-import { z } from 'nestjs-endpoints';
+import { z } from 'zod';
 
 export const orderSchema = z.object({
   id: z.number(),

@@ -1,7 +1,8 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from '../router';
 import { UserService } from './user.service';
 
-export default endpoint.query({
+export default router.query({
   input: z.object({
     id: z.coerce.number(),
   }),

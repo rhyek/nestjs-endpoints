@@ -1,12 +1,13 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { RecipesRepository } from '../repository.service';
+import router from '../router';
 
 // File:  shop/recipes/edit/$recipeId.endpoint.ts
 // URL:   PATCH /shop/recipes/edit/:recipeId
 // SDK:   client.shop.recipes.useEdit() — mutate with { path: { recipeId }, body: { name } }
-export default endpoint.mutation({
+export default router.mutation({
   method: 'patch',
-  params: z.object({
+  path: z.object({
     recipeId: z.coerce.number(),
   }),
   input: z.object({
@@ -19,6 +20,6 @@ export default endpoint.mutation({
   inject: {
     recipes: RecipesRepository,
   },
-  handler: ({ params, input, recipes }) =>
-    recipes.rename(params.recipeId, input.name),
+  handler: ({ path, input, recipes }) =>
+    recipes.rename(path.recipeId, input.name),
 });

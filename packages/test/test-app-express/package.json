@@ -10,7 +10,7 @@
     "build": "tsdown",
     "start": "pnpm build && pnpm start:prod",
     "start:prod": "node dist/main.js",
-    "dev": "PORT=${PORT:-$(node ../../../scripts/port.ts 22521)} node --watch --watch-preserve-output --inspect=0 --import @oxc-node/core/register ./src/main.ts",
+    "dev": "PORT=${PORT:-$(node ../../../scripts/port.ts dev-api)} node --watch --watch-preserve-output --inspect=0 --import @oxc-node/core/register ./src/main.ts",
     "test:e2e": "vitest run --config ./vitest.config.ts",
     "codegen": "node --import @oxc-node/core/register ./src/codegen.ts",
     "tscheck": "tsc --noEmit"
@@ -24,11 +24,12 @@
     "nestjs-endpoints": "workspace:*",
     "react": "^19.2.8",
     "rxjs": "^7.8.2",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.13",
-    "@nestjs/swagger": "^12.1.1",
+    "@nestjs/swagger": "^12.1.3",
     "@nestjs/testing": "^12.4.0",
     "@oxc-node/core": "^1.0.1",
     "@swc-node/register": "^1.12.1",

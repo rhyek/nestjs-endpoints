@@ -1,606 +1,24 @@
-import type { NativeOptions, NativeRequest, NativeResponse } from './client'
+import type { NativeRequest, NativeResponse } from './client'
 import type { MediaTypeContext, MediaTypes } from './mediaTypes'
-import type { HeadersInit, HttpMethod, RequestBody, Serializers, Styles } from './serializers'
-import type { StandardSchemaValidator, ValidateOption, ValidationErrorHandler } from './standardSchema'
+import type { HeadersInit, Serializers, Styles } from './serializers'
+import type { ValidateOption } from './standardSchema'
+import type { ClientConfig, ClientInstance, DecodedResponse, EmptyErrorBody, EventStreamOptions, InterceptorFn, Interceptors, InterceptorStack, ParseAs, RequestConfig, RequestResult, ResolvedRequest, RetryContext, ServerSentEvent, StreamResult, Transport, TransportResult, Validator } from './types'
+import { appendCookie, getHeader, resolveAuth } from './auth'
 import { defaultMediaTypes, isEncodedBody, resolveMediaType } from './mediaTypes'
+import { backoff, release, resolveRetry, retryAfter, sleep } from './retry'
 import { baseContentType, toValue } from './serializers'
-import { isValidationEnabled, runValidator } from './standardSchema'
+import { isValidationEnabled, runValidator, ValidationError } from './standardSchema'
+import { ResponseError } from './types'
 export * from './mediaTypes'
-export type { ValidateOption, ValidationErrorContext, ValidationErrorHandler } from './standardSchema'
-
-/**
- * The status keys that count as success. `2xx` covers every 2xx status.
- */
-export type SuccessStatusCode = '200' | '201' | '202' | '203' | '204' | '205' | '206' | '207' | '208' | '226' | '2xx'
-
-export type SuccessOf<TResponses> = TResponses[Extract<keyof TResponses, SuccessStatusCode>]
-
-export type ErrorOf<TResponses> = TResponses[Exclude<keyof TResponses, SuccessStatusCode>]
-
-type Digit = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
-
-type ToNumber<T> = T extends `${infer TNumber extends number}` ? TNumber : never
-
-/**
- * Maps a status key such as `404` or `4xx` to its numeric statuses. `default` becomes `number`.
- */
-export type ToStatusNumber<TStatus, TKeys = never> = TStatus extends `${infer TNumber extends number}`
-  ? TNumber
-  : TStatus extends `${infer TFirst extends '1' | '2' | '3' | '4' | '5'}xx`
-    ? Exclude<ToNumber<`${TFirst}${Digit}${Digit}`>, ToNumber<TKeys>>
-    : number
-
-/**
- * The `error` of a failed call without a body, so `if (error)` still sees the failure.
- */
-export type EmptyErrorBody = { status: number; statusText: string }
-
-export type DataOf<T> = T extends { contentType: string; data: infer TData } ? TData : T
-
-/**
- * A response's `Headers`, whose `get` suggests the header names the spec declares. Values stay strings, as sent.
- */
-export type ResponseHeaders<THeaders = unknown> = Omit<Headers, 'get'> & {
-  get: (name: Extract<keyof THeaders, string> | (string & {})) => string | null
-}
-
-// The media types `streamMediaTypes` reads as a stream: a response with one of them resolves to its raw body.
-type StreamContentType =
-  | `text/event-stream${string}`
-  | `application/jsonl${string}`
-  | `application/x-ndjson${string}`
-  | `application/json-seq${string}`
-  | `application/${string}+json-seq${string}`
-
-type HeadersFor<THeaders, TStatus> = ResponseHeaders<TStatus extends keyof THeaders ? THeaders[TStatus] : unknown>
-
-export type SuccessVariant<TStatus, TEntry, TRequest, TResponse, TKeys = never, THeaders = unknown> = TEntry extends { contentType: string; data: unknown }
-  ? TEntry extends { contentType: infer TContentType; data: infer TData }
-    ? {
-        status: ToStatusNumber<TStatus, TKeys>
-        data: TContentType extends StreamContentType ? ReadableStream<Uint8Array> : TData
-        error: undefined
-        contentType: TContentType
-        headers: HeadersFor<THeaders, TStatus>
-        request: TRequest
-        response: TResponse
-      }
-    : never
-  : {
-      status: ToStatusNumber<TStatus, TKeys>
-      data: TEntry
-      error: undefined
-      contentType: string | undefined
-      headers: HeadersFor<THeaders, TStatus>
-      request: TRequest
-      response: TResponse
-    }
-
-export type ResultByStatus<TResponses, TStatus extends keyof TResponses, TRequest, TResponse, THeaders = unknown> = TStatus extends SuccessStatusCode
-  ? SuccessVariant<TStatus, TResponses[TStatus], TRequest, TResponse, keyof TResponses, THeaders>
-  : {
-      status: ToStatusNumber<TStatus, keyof TResponses>
-      data: undefined
-      error: DataOf<TResponses[TStatus]> | EmptyErrorBody
-      contentType: string | undefined
-      headers: HeadersFor<THeaders, TStatus>
-      request: TRequest
-      response: TResponse
-    }
-
-export type ResultUnion<TResponses, TRequest, TResponse, THeaders = unknown> = {
-  [TStatus in keyof TResponses]: ResultByStatus<TResponses, TStatus, TRequest, TResponse, THeaders>
-}[keyof TResponses]
-
-export type SuccessResultUnion<TResponses, TRequest, TResponse, THeaders = unknown> = {
-  [TStatus in Extract<keyof TResponses, SuccessStatusCode>]: ResultByStatus<TResponses, TStatus, TRequest, TResponse, THeaders>
-}[Extract<keyof TResponses, SuccessStatusCode>]
-
-/**
- * The result of a call, narrowed by `status`. With `throwOnError`, it holds only the success variants. `THeaders` keys the
- * declared response headers by status like the responses record, so `headers.get` suggests them for the narrowed status.
- */
-export type RequestResult<
-  TResponses,
-  ThrowOnError extends boolean = true,
-  TRequest = NativeRequest,
-  TResponse = NativeResponse,
-  THeaders = unknown,
-> = ThrowOnError extends true
-  ? [SuccessResultUnion<TResponses, TRequest, TResponse, THeaders>] extends [never]
-    ? {
-        status: number
-        data: SuccessOf<TResponses>
-        error: undefined
-        contentType: string | undefined
-        headers: ResponseHeaders
-        request: TRequest
-        response: TResponse
-      }
-    : SuccessResultUnion<TResponses, TRequest, TResponse, THeaders>
-  : [ResultUnion<TResponses, TRequest, TResponse, THeaders>] extends [never]
-    ? { status: number; data: undefined; error: undefined; contentType: string | undefined; headers: ResponseHeaders; request: TRequest; response: TResponse }
-    : ResultUnion<TResponses, TRequest, TResponse, THeaders>
-
-/**
- * `RequestResult` with the declared response headers by status: `RequestResultWithHeaders<ListPetsResponses, { '200': ListPetsStatus200Headers }>`.
- */
-export type RequestResultWithHeaders<TResponses, THeaders, ThrowOnError extends boolean = true> = RequestResult<
-  TResponses,
-  ThrowOnError,
-  NativeRequest,
-  NativeResponse,
-  THeaders
->
-
-/**
- * A result promise whose `unwrap()` resolves to the success body.
- */
-export type Unwrappable<T extends { data: unknown; error: unknown }> = Promise<T> & {
-  unwrap: () => Promise<Extract<T, { error: undefined }>['data']>
-}
-
-/**
- * Adds `unwrap()` to a result promise. It rejects with `error` when the result has one.
- */
-export function withUnwrap<T extends { data: unknown; error: unknown }>(promise: Promise<T>): Unwrappable<T> {
-  const unwrappable = promise as Unwrappable<T>
-  unwrappable.unwrap = () =>
-    promise.then((result) => {
-      if (result.error !== undefined) throw result.error
-      return result.data as Extract<T, { error: undefined }>['data']
-    })
-  return unwrappable
-}
-
-export type Unwrapped<T, ThrowOnError extends boolean> = ThrowOnError extends true ? (T extends { data: infer TData } ? TData : never) : T
-
-/**
- * What an operation returns with `returnType: 'data'`: the success body, or the full result when `throwOnError` is false.
- */
-export type UnwrappedResult<
-  TResponses,
-  ThrowOnError extends boolean = true,
-  TRequest = NativeRequest,
-  TResponse = NativeResponse,
-  THeaders = unknown,
-> = Unwrapped<RequestResult<TResponses, ThrowOnError, TRequest, TResponse, THeaders>, ThrowOnError>
-
-/**
- * `UnwrappedResult` with the declared response headers by status, for the full result a `throwOnError: false` call resolves to.
- */
-export type UnwrappedResultWithHeaders<TResponses, THeaders, ThrowOnError extends boolean = true> = UnwrappedResult<
-  TResponses,
-  ThrowOnError,
-  NativeRequest,
-  NativeResponse,
-  THeaders
->
-
-/**
- * Resolves to the success body when `throwOnError` is true, or to the full result when it is false.
- */
-export function unwrapResult<T extends { data: unknown; error: unknown }, ThrowOnError extends boolean>(
-  promise: Promise<T>,
-  throwOnError: ThrowOnError,
-): Promise<Unwrapped<T, ThrowOnError>> {
-  return promise.then((result) => (throwOnError ? result.data : result) as Unwrapped<T, ThrowOnError>)
-}
-
-/**
- * The call's `throwOnError`, or the operation's generated default when the call leaves it unset.
- */
-export function resolveThrowOnError<ThrowOnError extends boolean>(throwOnError: ThrowOnError | undefined, fallback: boolean): ThrowOnError {
-  return (throwOnError ?? fallback) as ThrowOnError
-}
-
-export type DataShape = { body?: unknown; cookies?: unknown; headers?: unknown; path?: unknown; query?: unknown }
-
-export type RequestCredentials = 'omit' | 'same-origin' | 'include'
-
-/**
- * Reads a 2xx body as this format instead of by its media type. An error body still uses its media type.
- */
-export type ParseAs = 'json' | 'text' | 'blob' | 'arrayBuffer' | 'stream'
-
-/**
- * The request content type, or `{ request, response }` to also set `Accept`.
- */
-export type ContentType = string | { request?: string; response?: string }
-
-export type Validator<T = unknown> = StandardSchemaValidator<T>
-
-
-
-/**
- * A security scheme of a generated call, passed to the `auth` resolver. OAuth2 `flows` and `metadataUrl` (RFC 8414) and
- * the OpenID Connect `url` tell the resolver where to get a token.
- */
-export type Auth = {
-  type: 'http' | 'apiKey' | 'oauth2' | 'openIdConnect'
-  scheme?: 'bearer' | 'basic'
-  name?: string
-  in?: 'header' | 'query' | 'cookie'
-  scopes?: Array<string>
-  flows?: Record<string, { authorizationUrl?: string; deviceAuthorizationUrl?: string; tokenUrl?: string; refreshUrl?: string }>
-  metadataUrl?: string
-  url?: string
-}
-
-/**
- * One scheme, or the schemes one requirement sends together.
- */
-export type SecurityRequirement = Auth | Array<Auth>
-
-/**
- * `user:password` for basic auth, or `undefined` to skip the scheme.
- */
-export type AuthToken = string | undefined
-
-/**
- * A static token, or a callback per scheme. The first requirement whose schemes all get a token is sent.
- */
-export type AuthResolver = AuthToken | ((auth: Auth) => AuthToken | Promise<AuthToken>)
-
-/**
- * One Server-Sent Event. `data` is parsed JSON when it parses, otherwise the raw string.
- */
-export type ServerSentEvent<TData = unknown> = {
-  data: TData
-  event: string
-  id?: string
-  retry?: number
-}
-
-/**
- * An event the document types by name, plus the `id` and `retry` any event may carry.
- */
-export type TypedEvent<TEvent> = TEvent & Pick<ServerSentEvent, 'id' | 'retry'>
-
-/**
- * Per-call options of a stream operation.
- */
-export type EventStreamOptions = {
-  /**
-   * The most characters one event or JSON line may hold. A larger one throws a `RangeError`, and `Infinity` turns the limit off.
-   * @default 16777216
-   */
-  maxEventSize?: number | undefined
-  /**
-   * Ends the stream when an event's raw `data` or a JSON line equals this value, such as `[DONE]`.
-   */
-  terminator?: string | undefined
-  /**
-   * Maps each Server-Sent Event before validation.
-   */
-  transform?: (event: ServerSentEvent) => ServerSentEvent
-  /**
-   * What `validator.response` checks on each event: the payload (`data`) or the whole event (`event`).
-   */
-  eventShape?: 'event' | 'data'
-  /**
-   * Keeps each Server-Sent Event's `data` as the raw text instead of JSON-parsing it. The generated client sets it when the
-   * document types `data` as a string. A list of event names keeps it for those events only.
-   */
-  rawData?: boolean | Array<string> | undefined
-}
-
-export type RequestConfig<TBody = unknown, TRequest = NativeRequest, TResponse = NativeResponse> = {
-  baseURL?: string
-  url?: string
-  method?: HttpMethod
-  path?: unknown
-  query?: unknown
-  /**
-   * Alias of `query`.
-   */
-  params?: unknown
-  cookies?: unknown
-  body?: TBody
-  headers?: unknown
-  styles?: Styles | undefined
-  signal?: AbortSignal | undefined
-  credentials?: RequestCredentials | undefined
-  options?: NativeOptions | undefined
-  contentType?: ContentType
-  parseAs?: ParseAs
-  throwOnError?: boolean
-  client?: ClientInstance<TRequest, TResponse>
-  transport?: Transport<TRequest, TResponse>
-  serializer?: Serializers
-  /**
-   * Merged per key over the client's media types.
-   */
-  mediaTypes?: MediaTypes
-  /**
-   * `error` takes one validator, or a map by status such as `{ 404: schema, '5xx': schema, default: schema }`.
-   */
-  validator?: {
-    request?: Validator
-    path?: Validator
-    query?: Validator
-    headers?: Validator
-    cookies?: Validator
-    response?: Validator
-    error?: Validator | Record<string, Validator>
-  }
-  onValidationError?: ValidationErrorHandler
-  validate?: ValidateOption
-  security?: Array<SecurityRequirement>
-  auth?: AuthResolver
-}
-
-/**
- * The options of a generated operation: its typed request groups plus the call config.
- */
-export type Options<TData extends DataShape, ThrowOnError extends boolean = true, TRequest = NativeRequest, TResponse = NativeResponse> = Omit<
-  RequestConfig<unknown, TRequest, TResponse>,
-  keyof DataShape | 'url'
-> &
-  TData & {
-    client?: ClientInstance<TRequest, TResponse>
-    throwOnError?: ThrowOnError
-  }
-
-export type StreamOptions<TData extends DataShape, ThrowOnError extends boolean = true> = Options<TData, ThrowOnError> & EventStreamOptions
-
-/**
- * Config shared by every call of a client. A call's own config overrides it.
- */
-export type ClientConfig<TRequest = NativeRequest, TResponse = NativeResponse> = {
-  baseURL?: string
-  headers?: HeadersInit
-  credentials?: RequestCredentials
-  options?: NativeOptions
-  throwOnError?: boolean
-  transport?: Transport<TRequest, TResponse>
-  serializer?: Serializers
-  /**
-   * Merged per key over `defaultMediaTypes`.
-   */
-  mediaTypes?: MediaTypes
-  onValidationError?: ValidationErrorHandler
-  validate?: ValidateOption
-  auth?: AuthResolver
-}
-
-/**
- * The request a transport sends, with its URL, headers, body, and auth already resolved.
- */
-export type ResolvedRequest = {
-  url: string
-  method: string
-  headers: Record<string, string>
-  body?: RequestBody | undefined
-  signal?: AbortSignal | undefined
-  credentials?: RequestCredentials | undefined
-  options?: NativeOptions | undefined
-  /**
-   * Read the response as a stream. A transport that buffers bodies, such as axios, must stream it.
-   */
-  stream?: boolean
-}
-
-/**
- * A transport's `Response` with the native request and response that results and errors carry.
- */
-export type TransportResult<TRequest = NativeRequest, TResponse = NativeResponse> = {
-  webResponse: Response
-  request: TRequest
-  response: TResponse
-}
-
-/**
- * Sends a resolved request and returns its `Response` with the body unread. The client decodes it.
- */
-export type Transport<TRequest = NativeRequest, TResponse = NativeResponse> = (
-  request: ResolvedRequest,
-) => Promise<Response | TransportResult<TRequest, TResponse>>
-
-/**
- * What a response interceptor gets: the decoded body with the status, headers, and native objects.
- */
-export type DecodedResponse<TData = unknown, TRequest = NativeRequest, TResponse = NativeResponse> = {
-  data: TData
-  status: number
-  statusText: string
-  headers: Headers
-  contentType?: string | undefined
-  request: TRequest
-  response: TResponse
-}
-
-export type InterceptorFn<T, TContext = never, TResult = T> = (value: T, context?: TContext) => TResult | Promise<TResult>
-
-export type InterceptorStack<T, TContext = never, TResult = T> = {
-  use: (fn: InterceptorFn<T, TContext, TResult>) => number
-  eject: (id: number) => void
-  update: (id: number, fn: InterceptorFn<T, TContext, TResult>) => void
-  run: (value: T, context?: TContext) => Promise<T>
-}
-
-export type Interceptors<TRequest = NativeRequest, TResponse = NativeResponse> = {
-  request: InterceptorStack<ResolvedRequest, RequestConfig<unknown, TRequest, TResponse>>
-  response: InterceptorStack<DecodedResponse<unknown, TRequest, TResponse>, RequestConfig<unknown, TRequest, TResponse>>
-  /**
-   * Sees every failure: a `ResponseError`, a network error, an abort, or a validation error. Return another error to throw it instead.
-   */
-  error: InterceptorStack<ResponseError<unknown, TRequest, TResponse> | Error, RequestConfig<unknown, TRequest, TResponse>, Error | void>
-}
-
-export type UrlConfig = Pick<RequestConfig, 'baseURL' | 'url' | 'path' | 'query' | 'params' | 'serializer' | 'styles'>
-
-type StreamParts<TEvent> = AsyncIterable<TEvent> & {
-  stream: AsyncGenerator<TEvent>
-  /**
-   * The last event ID the server sent, for a `Last-Event-ID` header on a new call.
-   */
-  readonly lastEventId: string
-}
-
-type WithEvents<TResult, TEvent> = TResult extends { error: undefined } ? Omit<TResult, 'data'> & { data: AsyncGenerator<TEvent> } : TResult
-
-/**
- * The result of a stream call. Iterate it, or its `data`, for the items. A failed call yields none.
- */
-export type StreamResult<
-  TResponses,
-  ThrowOnError extends boolean = true,
-  TEvent = ServerSentEvent<SuccessOf<TResponses>>,
-  TRequest = NativeRequest,
-  TResponse = NativeResponse,
-  THeaders = unknown,
-> = WithEvents<RequestResult<TResponses, ThrowOnError, TRequest, TResponse, THeaders>, TEvent> & StreamParts<TEvent>
-
-/**
- * `StreamResult` with the declared response headers by status: `StreamResultWithHeaders<StreamEventsResponses, { '200': StreamEventsStatus200Headers }>`.
- */
-export type StreamResultWithHeaders<TResponses, THeaders, ThrowOnError extends boolean = true, TEvent = ServerSentEvent<SuccessOf<TResponses>>> = StreamResult<
-  TResponses,
-  ThrowOnError,
-  TEvent,
-  NativeRequest,
-  NativeResponse,
-  THeaders
->
-
-/**
- * What a stream operation returns with `returnType: 'data'`.
- */
-export type UnwrappedStreamResult<
-  TResponses,
-  ThrowOnError extends boolean = true,
-  TEvent = ServerSentEvent<SuccessOf<TResponses>>,
-  THeaders = unknown,
-> = Unwrapped<StreamResult<TResponses, ThrowOnError, TEvent, NativeRequest, NativeResponse, THeaders>, ThrowOnError>
-
-/**
- * `UnwrappedStreamResult` with the declared response headers by status, for the full result a `throwOnError: false` call resolves to.
- */
-export type UnwrappedStreamResultWithHeaders<
-  TResponses,
-  THeaders,
-  ThrowOnError extends boolean = true,
-  TEvent = ServerSentEvent<SuccessOf<TResponses>>,
-> = UnwrappedStreamResult<TResponses, ThrowOnError, TEvent, THeaders>
-
-/**
- * A client. Call it to send a request.
- */
-export type ClientInstance<TRequest = NativeRequest, TResponse = NativeResponse> = {
-  <TResponses = unknown, ThrowOnError extends boolean = true, THeaders = unknown>(
-    config: RequestConfig<unknown, TRequest, TResponse> & { throwOnError?: ThrowOnError },
-  ): Promise<RequestResult<TResponses, ThrowOnError, TRequest, TResponse, THeaders>>
-  /**
-   * Sends the request and reads a 2xx body item by item. A body whose media type cannot stream throws a `TypeError`.
-   */
-  stream: <TResponses = unknown, ThrowOnError extends boolean = true, TItem = ServerSentEvent<SuccessOf<TResponses>>, THeaders = unknown>(
-    config: RequestConfig<unknown, TRequest, TResponse> & EventStreamOptions & { throwOnError?: ThrowOnError },
-  ) => Promise<StreamResult<TResponses, ThrowOnError, TItem, TRequest, TResponse, THeaders>>
-  getConfig: () => ClientConfig<TRequest, TResponse>
-  setConfig: (config: ClientConfig<TRequest, TResponse>) => ClientConfig<TRequest, TResponse>
-  getUrl: (config: UrlConfig) => string
-  interceptors: Interceptors<TRequest, TResponse>
-  /**
-   * A client with this config and no interceptors.
-   */
-  createClient: (config?: ClientConfig<TRequest, TResponse>) => ClientInstance<TRequest, TResponse>
-  /**
-   * A client with this config that runs this client's interceptors before its own.
-   */
-  extend: (config?: ClientConfig<TRequest, TResponse>) => ClientInstance<TRequest, TResponse>
-}
-
-/**
- * Thrown for a non-2xx response when `throwOnError` is true.
- */
-export class ResponseError<TError = unknown, TRequest = NativeRequest, TResponse = NativeResponse> extends Error {
-  data: TError
-  status: number
-  statusText: string
-  contentType: string | undefined
-  /**
-   * The response's `Headers`, the same on every transport.
-   */
-  headers: ResponseHeaders
-  request: TRequest
-  response: TResponse
-
-  constructor(config: {
-    data: TError
-    status: number
-    statusText: string
-    contentType?: string | undefined
-    headers?: Headers | undefined
-    request: TRequest
-    response: TResponse
-    method?: string | undefined
-    url?: string | undefined
-  }) {
-    // The query and hash stay out of the message, so secrets in them do not reach logs.
-    const cleanUrl = config.url?.split(/[?#]/)[0]
-    const target = [config.method, cleanUrl].filter(Boolean).join(' ')
-    const statusText = config.statusText?.trim()
-    super(`${target ? `${target} failed` : 'Request failed'} with status ${config.status}${statusText ? ` ${statusText}` : ''}`)
-    this.name = 'ResponseError'
-    this.data = config.data
-    this.status = config.status
-    this.statusText = config.statusText
-    this.contentType = config.contentType
-    this.headers = config.headers ?? new Headers()
-    this.request = config.request
-    this.response = config.response
-  }
-
-  /**
-   * Matches on `name`, since every generated client has its own `ResponseError` class.
-   */
-  static is(error: unknown): error is ResponseError<unknown, unknown, unknown> {
-    return error instanceof Error && error.name === 'ResponseError'
-  }
-}
-
-export type ResponseErrorConfig<TError = unknown> = ResponseError<TError>
-
-type ErrorStatus<TResponses> = Exclude<keyof TResponses, SuccessStatusCode>
-
-/**
- * The `ResponseError` an operation throws. Checking `status` narrows `data` to that status's body, and `headers.get` to
- * the header names in `THeaders`, the same record `RequestResult` takes.
- */
-export type ResponseErrorOf<TResponses, TRequest = NativeRequest, TResponse = NativeResponse, THeaders = unknown> = [ErrorStatus<TResponses>] extends [never]
-  ? ResponseError<unknown, TRequest, TResponse>
-  : {
-      [TStatus in ErrorStatus<TResponses>]: ResponseError<DataOf<TResponses[TStatus]>, TRequest, TResponse> & {
-        status: ToStatusNumber<TStatus, keyof TResponses>
-        headers: HeadersFor<THeaders, TStatus>
-      }
-    }[ErrorStatus<TResponses>]
-
-/**
- * Narrows a caught error to the `ResponseError` of the operation whose responses record you pass.
- *
- * @example
- * ```ts
- * try {
- *   await getPetById({ path: { petId: 7 } })
- * } catch (error) {
- *   if (isResponseError<GetPetByIdResponses>(error) && error.status === 404) error.data // GetPetById404
- * }
- * ```
- */
-export function isResponseError<TResponses = unknown, TRequest = NativeRequest, TResponse = NativeResponse, THeaders = unknown>(
-  error: unknown,
-): error is ResponseErrorOf<TResponses, TRequest, TResponse, THeaders> {
-  return ResponseError.is(error)
-}
+export * from './types'
+export { getHeader, resolveAuth } from './auth'
 
 function headerEntries(headers: object): Array<[string, unknown]> {
   if (Array.isArray(headers)) return headers as Array<[string, unknown]>
   return headers instanceof Headers ? [...headers] : Object.entries(headers)
 }
 
-function serializeHeaders(headers: HeadersInit | undefined): Record<string, string> {
+function serializeHeaders(headers: HeadersInit | Headers | undefined): Record<string, string> {
   if (!headers) return {}
   const entries = headerEntries(headers)
   const result: Record<string, string> = {}
@@ -630,14 +48,6 @@ function collectHeadersCaseInsensitive(...sources: Array<unknown>): Record<strin
   return result
 }
 
-/**
- * The value of a header, matched by name in any letter case.
- */
-export function getHeader(headers: Record<string, string>, name: string): string | undefined {
-  const key = Object.keys(headers).find((k) => k.toLowerCase() === name.toLowerCase())
-  return key ? headers[key] : undefined
-}
-
 function deleteHeader(headers: Record<string, string>, name: string): void {
   for (const key of Object.keys(headers)) {
     if (key.toLowerCase() === name.toLowerCase()) delete headers[key]
@@ -660,7 +70,14 @@ function serializeUrl({
   const path = parts
     // A base URL that ends in `/` would give `//` before a path that starts with one.
     .reduce<string>((url, part) => (part ? url + (url.endsWith('/') && part.startsWith('/') ? part.slice(1) : part) : url), '')
-    .replace(/\{([^{}]+)\}/g, (_, key: string) => requireSerializer(serializers, 'path')({ name: key, value: pathParams[key], options: styles?.path?.[key] }))
+    .replace(/\{([^{}]+)\}/g, (_, key: string) => {
+      const segment = requireSerializer(serializers, 'path')({ name: key, value: pathParams[key], options: styles?.path?.[key] })
+      // An empty segment would call another endpoint, such as `/pets/` for `/pets/{petId}`.
+      if (segment === '') throw new TypeError(`Missing path parameter ${key}.`)
+      // A URL parser resolves a dot segment against the path, also when it is percent-encoded.
+      if (segment === '.' || segment === '..') throw new TypeError(`Path parameter ${key} cannot be a dot segment.`)
+      return segment
+    })
   // A query without values needs no serializer.
   const hasQuery = Object.values(query).some((value) => value !== undefined && value !== null)
   const search = serializers.query || hasQuery ? requireSerializer(serializers, 'query')(query, styles?.query) : ''
@@ -692,51 +109,6 @@ export function createInterceptorStack<T, TContext = never, TResult = T>(): Inte
       return result
     },
   }
-}
-
-function placeToken({ scheme, token, headers, query }: { scheme: Auth; token: string; headers: Record<string, string>; query: Record<string, unknown> }): void {
-  if (scheme.type !== 'apiKey') {
-    if (getHeader(headers, 'Authorization') === undefined) {
-      headers['Authorization'] = scheme.scheme === 'basic' ? `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(token)))}` : `Bearer ${token}`
-    }
-    return
-  }
-  const name = scheme.name ?? 'Authorization'
-  if (scheme.in === 'query') {
-    if (query[name] === undefined) query[name] = token
-    return
-  }
-  if (scheme.in === 'cookie') {
-    appendCookie(headers, `${name}=${token}`)
-    return
-  }
-  if (getHeader(headers, name) === undefined) headers[name] = token
-}
-
-/**
- * Adds the tokens of the first security requirement whose schemes all get one to `headers` and `query`.
- */
-export async function resolveAuth(params: {
-  security: Array<SecurityRequirement> | undefined
-  auth: AuthResolver | undefined
-  headers: Record<string, string>
-  query: Record<string, unknown>
-}): Promise<void> {
-  const { security, auth, headers, query } = params
-  if (!security?.length || auth === undefined) return
-
-  for (const requirement of security) {
-    const schemes = Array.isArray(requirement) ? requirement : [requirement]
-    const tokens = await Promise.all(schemes.map((scheme) => (typeof auth === 'function' ? auth(scheme) : auth)))
-    if (tokens.some((token) => token === undefined)) continue
-    schemes.forEach((scheme, index) => placeToken({ scheme, token: tokens[index]!, headers, query }))
-    return
-  }
-}
-
-function appendCookie(headers: Record<string, string>, cookie: string): void {
-  const key = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie') ?? 'Cookie'
-  headers[key] = [headers[key], cookie].filter(Boolean).join('; ')
 }
 
 /**
@@ -796,7 +168,7 @@ function isEmpty(response: Response, method: string): boolean {
   return [204, 205, 304].includes(response.status) || method === 'HEAD' || !response.body || response.headers.get('Content-Length') === '0'
 }
 
-function mergeConfig<T extends { headers?: HeadersInit; mediaTypes?: MediaTypes; serializer?: Serializers }>(config: T, next: T): T {
+function mergeConfig<T extends { headers?: HeadersInit | Headers; mediaTypes?: MediaTypes; serializer?: Serializers }>(config: T, next: T): T {
   return {
     ...config,
     ...next,
@@ -978,6 +350,7 @@ export function createClientCore<TRequest = NativeRequest, TResponse = NativeRes
     // Read before the first await, so a `setConfig` during the call does not change it.
     const throwOnError = requestConfig.throwOnError ?? config.throwOnError ?? true
     const onValidationError = requestConfig.onValidationError ?? config.onValidationError
+    const retry = resolveRetry(config.retry, requestConfig.retry)
     const { request, mediaTypes, validate, responseContentType } = await resolveRequest({ config, requestConfig })
     if (streaming) {
       request.stream = true
@@ -986,19 +359,104 @@ export function createClientCore<TRequest = NativeRequest, TResponse = NativeRes
     }
 
     const resolvedRequest = await run.request(request, requestConfig)
-    const sent = await transport(resolvedRequest)
-    const {
-      webResponse,
-      request: nativeRequest,
-      response: nativeResponse,
-    } = isResponse(sent) ? { webResponse: sent, request: toNativeRequest(resolvedRequest) as TRequest, response: sent as TResponse & Response } : sent
+    if (retry.limit > 0) resolvedRequest.retry = true
+    const signal = signalOf(resolvedRequest)
+    // A stream body, also one from Node or a generator, cannot be read twice.
+    const oneShot = resolvedRequest.body instanceof ReadableStream || Symbol.asyncIterator in Object(resolvedRequest.body)
+    // A method outside `methods` is not safe to send twice.
+    const limit = retry.methods.includes(resolvedRequest.method.toUpperCase()) && !oneShot ? retry.limit : 0
+    let retryCount = 0
+    // A transport that answers with a bare `Response` gets the native request built for it.
+    const toResult = (sent: Response | TransportResult<TRequest, TResponse>): TransportResult<TRequest, TResponse> =>
+      isResponse(sent) ? { webResponse: sent, request: toNativeRequest(resolvedRequest) as TRequest, response: sent as TResponse & Response } : sent
+    // Waits and resolves to true when the failed attempt may be sent again.
+    const waitForRetry = async (failure: { response?: Response; error?: unknown }): Promise<boolean> => {
+      const { response } = failure
+      const serverDelay = retryAfter(response)
+      // A `Retry-After` over a minute is the server saying to come back later, so the call gets the response.
+      if (retryCount >= limit || signal?.aborted || (serverDelay ?? 0) > 60_000) return false
+      // The hooks get a copy, so one that reads the body leaves it for the client.
+      const copy = retry.shouldRetry || retry.onRetry ? response?.clone() : undefined
+      const context: RetryContext = { ...failure, response: copy ?? response, request: resolvedRequest, retryCount: retryCount + 1 }
+      const retryable = !response || retry.statusCodes.includes(response.status)
+      // The call keeps the response only when a retry is turned down. A hook that throws releases it too.
+      let kept = false
+      let delay = 0
+      try {
+        if (!((await retry.shouldRetry?.(context)) ?? retryable)) {
+          kept = true
+          return false
+        }
+        retryCount++
+        delay = serverDelay ?? retry.delay?.(retryCount) ?? backoff(retryCount)
+        await retry.onRetry?.({ ...context, delay })
+      } finally {
+        release(copy)
+        if (!kept) release(response)
+      }
+      await sleep(delay, signal)
+      return true
+    }
+    const connect = async (): Promise<TransportResult<TRequest, TResponse>> => {
+      while (true) {
+        let sent: Response | TransportResult<TRequest, TResponse>
+        try {
+          sent = await transport(resolvedRequest)
+        } catch (error) {
+          if (await waitForRetry({ error })) continue
+          throw error
+        }
+        const response = isResponse(sent) ? sent : sent.webResponse
+        if ((response.status >= 200 && response.status < 300) || !(await waitForRetry({ response }))) return toResult(sent)
+      }
+    }
+    const { webResponse, request: nativeRequest, response: nativeResponse } = await connect()
 
     const status = webResponse.status
     const isSuccess = status >= 200 && status < 300
     const header = webResponse.headers.get('Content-Type')
     const contentType = header ?? (isSuccess ? responseContentType : undefined) ?? '*/*'
-    const cursor = { lastEventId: '' }
+    const cursor = { lastEventId: '', idSeen: false }
     const context: MediaTypeContext = { contentType, status, signal: resolvedRequest.signal, config: requestConfig, cursor }
+    // With retries on, a stream handler may open a dropped stream again from its last event ID.
+    if (limit > 0) {
+      context.reopen = async ({ error, delivered }) => {
+        // A stream that delivered again starts a new run of retries.
+        if (delivered) retryCount = 0
+        if (!(await waitForRetry({ error }))) throw error
+        // Until the stream sends an `id`, the `Last-Event-ID` the caller sent stays. After that, an empty `id:` clears it.
+        if (cursor.idSeen) deleteHeader(resolvedRequest.headers, 'last-event-id')
+        if (cursor.lastEventId) resolvedRequest.headers['Last-Event-ID'] = cursor.lastEventId
+        const { webResponse: response, request, response: native } = await connect()
+        // A 204 tells the client to stop reconnecting.
+        if (response.status === 204) return undefined
+        const isOk = response.status >= 200 && response.status < 300
+        // A reopen without a `Content-Type` takes the declared one, as the first response does.
+        const reopened = response.headers.get('Content-Type') ?? contentType
+        if (isOk && response.body && baseContentType(reopened) === baseContentType(contentType)) {
+          context.status = response.status
+          context.contentType = reopened
+          return response.body
+        }
+        release(response)
+        const type = baseContentType(response.headers.get('Content-Type'))
+        const failure = isOk
+          ? new TypeError(`Expected a streamed body, got ${type ?? 'a body without a content type'}`)
+          : new ResponseError({
+              data: undefined,
+              status: response.status,
+              statusText: response.statusText,
+              contentType: type,
+              headers: response.headers,
+              request,
+              response: native,
+              method: resolvedRequest.method,
+              url: resolvedRequest.url,
+            })
+        // Thrown while the caller iterates, so the error interceptors run here.
+        throw await run.error(failure, requestConfig)
+      }
+    }
     const streamType = isSuccess ? resolveMediaType({ mediaTypes, contentType, use: 'stream' }) : undefined
     const decode = async (): Promise<unknown> => {
       if (isEmpty(webResponse, resolvedRequest.method)) return undefined
@@ -1011,7 +469,15 @@ export function createClientCore<TRequest = NativeRequest, TResponse = NativeRes
 
     const result = await run.response(
       {
-        data: await decode(),
+        data: await decode().catch((error: unknown) => {
+          if (error instanceof ValidationError) {
+            error.direction = isSuccess ? 'response' : 'error'
+            error.source = 'body'
+            error.method = resolvedRequest.method
+            error.status = status
+          }
+          throw error
+        }),
         status,
         statusText: webResponse.statusText,
         headers: webResponse.headers,
@@ -1025,7 +491,8 @@ export function createClientCore<TRequest = NativeRequest, TResponse = NativeRes
     const validator = requestConfig.validator
     const resultSuccess = result.status >= 200 && result.status < 300
     const direction = resultSuccess ? 'response' : 'error'
-    const validationContext = { direction, source: 'body', method: resolvedRequest.method, url: resolvedRequest.url, status: result.status } as const
+    // The URL template, like a request failure gets: the resolved URL can carry an API key in its query.
+    const validationContext = { direction, source: 'body', method: resolvedRequest.method, url: requestConfig.url, status: result.status } as const
     const validatorFor = isValidationEnabled(validate, direction)
       ? resultSuccess
         ? validator?.response

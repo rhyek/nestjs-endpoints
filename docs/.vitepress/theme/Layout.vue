@@ -1,6 +1,7 @@
 <script setup>
 import { useData } from 'vitepress';
 import DefaultTheme from 'vitepress/theme';
+import AsyncInterceptor from './home/AsyncInterceptor.md';
 import CodeWindow from './home/CodeWindow.vue';
 import HomeHero from './home/HomeHero.vue';
 import HomeInstall from './home/HomeInstall.vue';
@@ -54,13 +55,16 @@ const { frontmatter } = useData();
           </div>
         </template>
       </HomeRow>
-      <HomeRow v-if="frontmatter.testing" v-bind="frontmatter.testing" flip>
+      <HomeRow v-if="frontmatter.interceptors" v-bind="frontmatter.interceptors" flip>
+        <AsyncInterceptor />
+      </HomeRow>
+      <HomeRow v-if="frontmatter.testing" v-bind="frontmatter.testing">
         <TestIt />
       </HomeRow>
-      <HomeRow v-if="frontmatter.nest" v-bind="frontmatter.nest">
+      <HomeRow v-if="frontmatter.nest" v-bind="frontmatter.nest" flip>
         <StillNest />
       </HomeRow>
-      <HomeRow v-if="frontmatter.performance" v-bind="frontmatter.performance" flip>
+      <HomeRow v-if="frontmatter.performance" v-bind="frontmatter.performance">
         <template #visual>
           <div class="home-benchmark">
             <BenchmarkChart :only="headline" />
@@ -83,7 +87,7 @@ const { frontmatter } = useData();
   padding-bottom: 24px;
 }
 
-/* A router's file, over its child's, over the endpoint's that both type. */
+/* A router's file, over its subrouter's, over the endpoint's that both type. */
 .home-context {
   display: grid;
   gap: 16px;

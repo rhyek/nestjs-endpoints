@@ -4,20 +4,23 @@ import path from 'node:path';
 import { INestApplication, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { z } from 'zod';
-import { endpoint } from '../endpoint-fn';
+import { router } from '../endpoint-router';
 import { NestjsEndpoints } from '../nestjs-endpoints';
 import { stripExtension } from '../routing-files';
 import type { ClientOptions, ClientsOption } from './clients';
 import { hashHeader } from './hash';
-import { generateAxiosClient } from './kubb/generate';
+import { generateClient } from './kubb/generate';
 import { setupCodegen } from './setup';
 
 vi.mock('./kubb/generate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./kubb/generate')>()),
-  generateAxiosClient: vi.fn(),
+  generateClient: vi.fn(),
 }));
 
-const generate = vi.mocked(generateAxiosClient);
+const generate = vi.mocked(generateClient);
+
+// Builds the spec's endpoints, each set up as it is built: the router itself is never loaded.
+const root = router();
 
 /** What a build writes: the wrapper with its hash, and the output dir. */
 async function writeClient(outputFile: string, hash: string) {
@@ -34,8 +37,8 @@ beforeEach(async () => {
   outputFile = path.join(dir, 'axios-client.ts');
   @Module({
     controllers: [
-      endpoint.query({
-        path: '/greet',
+      root.query({
+        route: '/greet',
         input: z.object({ name: z.string() }),
         handler: () => null,
       }),
@@ -62,12 +65,8 @@ test('an unchanged client is not regenerated', async () => {
   expect(generate).toHaveBeenCalledTimes(1);
 });
 
-test('a failed build leaves no wrapper, so the next run fails again', async () => {
-  generate.mockImplementation(async ({ outputFile, hash }) => {
-    // Kubb writes its files before the build reports a plugin's error.
-    await writeClient(outputFile, hash);
-    throw new Error('a plugin failed');
-  });
+test('a failed build writes nothing, so the next run builds the client again', async () => {
+  generate.mockRejectedValue(new Error('a plugin failed'));
   await expect(run()).rejects.toThrow(/failed to generate the axios client .*: a plugin failed/);
   await expect(stat(outputFile)).rejects.toThrow(/ENOENT/);
   await expect(run()).rejects.toThrow(/a plugin failed/);

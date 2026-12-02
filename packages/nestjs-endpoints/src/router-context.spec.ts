@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { decorated } from './injections';
 import {
   assertOneMapPerKey,
-  assertPlainParams,
+  assertPlainPath,
   mergeContext,
   mergeInjections,
-  mergeParams,
+  mergePath,
 } from './router-context';
 
 class A {}
@@ -61,19 +61,19 @@ describe('a level that declares a key in both maps', () => {
   });
 });
 
-describe('merging the params of two levels', () => {
+describe('merging the path parameters of two levels', () => {
   const clinicId = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e';
   const outer = z.object({ clinicId: z.uuid() });
 
   test('extends the inner schema with the outer keys it lacks, keeping its strictness', () => {
-    const merged = mergeParams(outer, z.strictObject({ visitId: z.coerce.number() }))!;
+    const merged = mergePath(outer, z.strictObject({ visitId: z.coerce.number() }))!;
     expect(merged.parse({ clinicId, visitId: '7' })).toEqual({ clinicId, visitId: 7 });
     expect(merged.safeParse({ clinicId: 'no', visitId: '7' }).success).toBe(false);
     expect(merged.safeParse({ clinicId, visitId: '7', extra: 1 }).success).toBe(false);
   });
 
   test("an inner key replaces the outer level's", () => {
-    const merged = mergeParams(outer, z.object({ clinicId: z.coerce.number() }))!;
+    const merged = mergePath(outer, z.object({ clinicId: z.coerce.number() }))!;
     expect(merged.parse({ clinicId: '12' })).toEqual({ clinicId: 12 });
   });
 
@@ -81,31 +81,31 @@ describe('merging the params of two levels', () => {
     const inner = z
       .object({ from: z.coerce.number(), to: z.coerce.number() })
       .refine((range) => range.from <= range.to);
-    const merged = mergeParams(outer, inner)!;
+    const merged = mergePath(outer, inner)!;
     expect(merged.safeParse({ clinicId, from: '1', to: '2' }).success).toBe(true);
     expect(merged.safeParse({ clinicId, from: '3', to: '2' }).success).toBe(false);
   });
 
   test('of one level alone is that level, the same schema', () => {
-    expect(mergeParams(outer, undefined)).toBe(outer);
-    expect(mergeParams(undefined, outer)).toBe(outer);
-    expect(mergeParams(undefined, undefined)).toBeUndefined();
+    expect(mergePath(outer, undefined)).toBe(outer);
+    expect(mergePath(undefined, outer)).toBe(outer);
+    expect(mergePath(undefined, undefined)).toBeUndefined();
   });
 
   test('is the inner schema itself when it declares every outer key', () => {
     const inner = z.object({ clinicId: z.string() });
-    expect(mergeParams(outer, inner)).toBe(inner);
+    expect(mergePath(outer, inner)).toBe(inner);
   });
 });
 
-describe("a router's params", () => {
+describe("a router's path", () => {
   test.each([
     ['a transformed object', z.object({}).transform((x) => x)],
     ['a preprocessed object', z.preprocess((x) => x, z.object({}))],
     ['a string', z.string()],
-  ])('may not be %s', (_, params) => {
-    expect(() => assertPlainParams(params, 'here')).toThrow(
-      'here: `params` must be a plain z.object().',
+  ])('may not be %s', (_, schema) => {
+    expect(() => assertPlainPath(schema, 'here')).toThrow(
+      'here: `path` must be a plain z.object().',
     );
   });
 
@@ -113,15 +113,15 @@ describe("a router's params", () => {
     ['a strict object', z.strictObject({})],
     ['a refined object', z.object({}).refine(() => true)],
     ['left out', undefined],
-  ])('may be %s', (_, params) => {
-    expect(() => assertPlainParams(params, 'here')).not.toThrow();
+  ])('may be %s', (_, schema) => {
+    expect(() => assertPlainPath(schema, 'here')).not.toThrow();
   });
 });
 
 test('the context of a level over another merges both kinds, by the same rule', () => {
-  const outer = { inject: { a: A }, params: z.object({ x: z.string() }) };
-  const inner = { inject: { b: B }, params: z.object({ y: z.string() }) };
+  const outer = { inject: { a: A }, path: z.object({ x: z.string() }) };
+  const inner = { inject: { b: B }, path: z.object({ y: z.string() }) };
   const merged = mergeContext(outer, inner);
   expect(merged.inject).toEqual({ a: A, b: B });
-  expect(Object.keys(merged.params!.shape).sort()).toEqual(['x', 'y']);
+  expect(Object.keys(merged.path!.shape).sort()).toEqual(['x', 'y']);
 });

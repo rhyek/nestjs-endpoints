@@ -1,11 +1,12 @@
 import { Headers } from '@nestjs/common';
-import { decorated, EndpointRouter } from 'nestjs-endpoints';
+import { decorated, router } from 'nestjs-endpoints';
 import { VenuesCountMiddleware } from './venues-count.middleware';
 import { VenuesService } from './venues.service';
 
 // The top of a tree of routers that hand their context down: the routers
-// under it made with `child()` give their endpoints these injections too.
-export default EndpointRouter.create({
+// under it made with `subrouter()` give their endpoints these injections too.
+export default router({
+  baseRoute: 'venues',
   namespace: true,
   providers: [VenuesService],
   // For the router's own method and hook; the endpoints have theirs in `context`.

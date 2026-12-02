@@ -1,9 +1,8 @@
-import { EndpointRouter } from '../../../../../src/endpoint-router';
 import { hooks, OuterGuard, OuterInterceptor } from '../log';
+import root from '../router';
 
-// Found by the router of a test; the routers under it are made with `create()` and, one of
-// them, with `child()`.
-export default EndpointRouter.create({
+// Found by the root; the routers under it are its subrouters, and theirs.
+export default root.subrouter({
   guards: [OuterGuard],
   interceptors: [OuterInterceptor],
   ...hooks('outer'),

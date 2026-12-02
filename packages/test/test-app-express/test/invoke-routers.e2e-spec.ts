@@ -4,7 +4,7 @@ import { OrderLog, OrderModule } from '../src/company/order';
 import list from '../src/company/resources/clients/list.endpoint';
 import clientsRouter from '../src/company/resources/clients/router';
 
-// The clients router is the grandchild of the company router, by two `child()`s. Only the
+// The clients router is the grandchild of the company router, by two `subrouter()`s. Only the
 // company router imports `OrderModule`, and injects its `OrderLog` into every endpoint under it.
 describe('invoke() on an endpoint of a grandchild router', () => {
   let app: INestApplication | undefined;

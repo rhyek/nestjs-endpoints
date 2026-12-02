@@ -7,6 +7,7 @@ openapi.json
 generated/
 !packages/test/test-app-express/generated
 CLAUDE.local.md
+.claude/settings.local.json
 
 # The documentation site's build output and cache (VitePress)
 docs/.vitepress/dist/
@@ -17,21 +18,24 @@ docs/.vitepress/config.ts.timestamp-*
 # Local settings for this machine, such as DOCS_PUBLIC_ORIGIN for the docs dev server
 .env*.local
 
-# This machine's preview server config
+# Local preview server config
 .claude/launch.json
 
-# The docs an agent reads are generated into the package from the site's build
+# The docs an agent reads are generated into the package's skill from the site's build
 # (scripts/package-docs.ts)
-packages/nestjs-endpoints/docs/
+packages/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/
 # Copied into the package at release time (.github/workflows/release.yaml)
 packages/nestjs-endpoints/README.md
 packages/nestjs-endpoints/LICENSE
 
-# Backed-up local files (secrets), a link into Dropbox
+# Local files never committed, such as secrets
 /.local
 
-# Claude Code's worktrees of this repo. Anchored to the root, so a worktree still lints and formats
-# its own files and skips only its own nested worktrees.
+# Git worktrees of this repo under .claude/. Anchored to the root, so a worktree still lints and
+# formats its own files and skips only its own nested worktrees.
 /.claude/worktrees/
 # Env files a worktree's setup generates
 .env*.worktree
+
+# Router trees the library's specs write to disk (packages/nestjs-endpoints/test/routing.ts)
+/packages/nestjs-endpoints/test/.trees/

@@ -15,9 +15,9 @@ import {
 } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { z } from 'zod';
+import root from '../test/fixtures/routing/unit/router';
+import { tree } from '../test/routing';
 import { collectDescriptors, EndpointDescriptor, filterDescriptors } from './descriptors';
-import { endpoint } from './endpoint-fn';
-import { EndpointRouter } from './endpoint-router';
 
 const apps: INestApplicationContext[] = [];
 
@@ -64,35 +64,35 @@ afterAll(async () => {
   await Promise.all(apps.map((app) => app.close()));
 });
 
-test('path params from the route, typed by params', async () => {
-  const typed = endpoint.query({
-    path: '/r/:id/view',
-    params: z.object({ id: z.coerce.number() }),
+test('path parameters from the route, typed by path', async () => {
+  const typed = root.query({
+    route: '/r/:id/view',
+    path: z.object({ id: z.coerce.number() }),
     handler: () => null,
   });
-  const untyped = endpoint.query({
-    path: '/u/:slug/view',
+  const untyped = root.query({
+    route: '/u/:slug/view',
     handler: () => null,
   });
   const [r, u] = await describeApp([typed, untyped]);
-  expect(r.path).toBe('/r/{id}/view');
+  expect(r.url).toBe('/r/{id}/view');
   expect(r.pathParams).toEqual([{ name: 'id', schema: { type: 'number' } }]);
-  expect(r.params?.json).toMatchObject({
+  expect(r.path?.json).toMatchObject({
     properties: { id: { type: 'number' } },
   });
-  expect(u.params).toBeUndefined();
-  expect(u.path).toBe('/u/{slug}/view');
+  expect(u.path).toBeUndefined();
+  expect(u.url).toBe('/u/{slug}/view');
   expect(u.pathParams).toEqual([{ name: 'slug', schema: { type: 'string' } }]);
 });
 
 test("an endpoint is a POST of its builder's kind by default", async () => {
-  const find = endpoint.query({ path: '/find', handler: () => null });
-  const make = endpoint.mutation({
-    path: '/make-it',
+  const find = root.query({ route: '/find', handler: () => null });
+  const make = root.mutation({
+    route: '/make-it',
     handler: () => null,
   });
-  const fetch = endpoint.query({
-    path: '/fetch',
+  const fetch = root.query({
+    route: '/fetch',
     method: 'get',
     handler: () => null,
   });
@@ -104,9 +104,18 @@ test("an endpoint is a POST of its builder's kind by default", async () => {
   ]);
 });
 
+test('an endpoint takes each standard method a route can have', async () => {
+  const methods = ['get', 'head', 'post', 'put', 'patch', 'delete', 'options'] as const;
+  const endpoints = methods.map((method) =>
+    root.query({ route: `/each/${method}`, method, handler: () => undefined }),
+  );
+  const described = await describeApp(endpoints);
+  expect(described.map((d) => d.method).sort()).toEqual([...methods].sort());
+});
+
 test('query is split into search parameters', async () => {
-  const search = endpoint.query({
-    path: '/search',
+  const search = root.query({
+    route: '/search',
     query: z.object({ q: z.string(), n: z.coerce.number().optional() }),
     handler: () => null,
   });
@@ -124,8 +133,8 @@ test('query is split into search parameters', async () => {
 });
 
 test('a query with a meta id is split into search parameters', async () => {
-  const search = endpoint.query({
-    path: '/named-search',
+  const search = root.query({
+    route: '/named-search',
     method: 'get',
     query: z
       .object({ q: z.string(), n: z.coerce.number().optional() })
@@ -147,8 +156,8 @@ test('a query with a meta id is split into search parameters', async () => {
 });
 
 test('input and query together are a body and search parameters', async () => {
-  const save = endpoint.mutation({
-    path: '/save',
+  const save = root.mutation({
+    route: '/save',
     query: z.object({ draft: z.coerce.boolean() }),
     input: z.object({ name: z.string() }),
     handler: () => null,
@@ -160,10 +169,10 @@ test('input and query together are a body and search parameters', async () => {
   });
 });
 
-test('params with a meta id type the path parameters', async () => {
-  const view = endpoint.query({
-    path: '/named/:id/view',
-    params: z.object({ id: z.coerce.number() }).meta({ id: 'NamedViewParams' }),
+test('a path with a meta id types the path parameters', async () => {
+  const view = root.query({
+    route: '/named/:id/view',
+    path: z.object({ id: z.coerce.number() }).meta({ id: 'NamedViewParams' }),
     handler: () => null,
   });
   const [d] = await describeApp([view]);
@@ -172,76 +181,123 @@ test('params with a meta id type the path parameters', async () => {
 
 test('a GET endpoint with input throws, naming the file', () => {
   expect(() =>
-    endpoint.query({
+    root.query({
       method: 'get',
-      path: '/body',
-      // @ts-expect-error A GET request has no body.
-      input: z.object({ a: z.string() }),
+      route: '/body',
+      input: z.object({ a: z.string() }) as never,
       handler: () => null,
     }),
   ).toThrow(
-    /^endpoint\.query\(\) in .*descriptors\.spec\.ts: a GET endpoint cannot declare `input`/,
+    /^nestjs-endpoints: query\(\) in .*descriptors\.spec\.ts: a GET endpoint cannot declare `input`/,
   );
 });
 
 test('a method that may be a GET takes no input either', () => {
   const method = 'get' as 'get' | 'post';
   expect(() =>
-    endpoint.query({
+    root.query({
       method,
-      path: '/maybe-body',
-      // @ts-expect-error A GET request has no body.
-      input: z.object({ a: z.string() }),
+      route: '/maybe-body',
+      input: z.object({ a: z.string() }) as never,
       handler: () => null,
     }),
   ).toThrow(/a GET endpoint cannot declare `input`/);
 });
 
-test('a method that is not one of the five throws, naming the file', () => {
+test('a HEAD endpoint with input throws, naming the file', () => {
   expect(() =>
-    endpoint.query({
-      // @ts-expect-error Methods are lowercase.
-      method: 'GET',
-      path: '/upper',
+    root.query({
+      method: 'head',
+      route: '/head-body',
+      input: z.object({ a: z.string() }) as never,
+      handler: () => undefined,
+    }),
+  ).toThrow(
+    /^nestjs-endpoints: query\(\) in .*descriptors\.spec\.ts: a HEAD endpoint cannot declare `input`/,
+  );
+});
+
+test('a HEAD endpoint with output throws, naming the file', () => {
+  expect(() =>
+    root.query({
+      method: 'head',
+      route: '/head-output',
+      output: z.object({ a: z.string() }) as never,
+      handler: () => {
+        throw new Error('never called');
+      },
+    }),
+  ).toThrow(
+    /^nestjs-endpoints: query\(\) in .*descriptors\.spec\.ts: a HEAD endpoint cannot declare `output`, since a HEAD response has no body\./,
+  );
+});
+
+test('a method that may be a HEAD takes no input and no output either', () => {
+  const method = 'head' as 'head' | 'post';
+  expect(() =>
+    root.query({
+      method,
+      route: '/maybe-head-body',
+      input: z.object({ a: z.string() }) as never,
+      handler: () => undefined,
+    }),
+  ).toThrow(/a HEAD endpoint cannot declare `input`/);
+  expect(() =>
+    root.query({
+      method,
+      route: '/maybe-head-output',
+      output: z.object({ a: z.string() }) as never,
+      handler: () => {
+        throw new Error('never called');
+      },
+    }),
+  ).toThrow(/a HEAD endpoint cannot declare `output`/);
+});
+
+test('a method that is not one of the seven throws, naming the file', () => {
+  expect(() =>
+    root.query({
+      method: 'GET' as never,
+      route: '/upper',
       handler: () => null,
     }),
   ).toThrow(
-    /^endpoint\.query\(\) in .*descriptors\.spec\.ts: `method` must be one of 'get', 'post', 'put', 'delete', 'patch'; got "GET"\.$/,
+    /^nestjs-endpoints: query\(\) in .*descriptors\.spec\.ts: `method` must be one of 'get', 'head', 'post', 'put', 'patch', 'delete', 'options'; got "GET"\.$/,
   );
   expect(() =>
-    endpoint.mutation({
-      method: 'head' as any,
-      path: '/head',
+    root.mutation({
+      method: 'trace' as never,
+      route: '/trace',
       handler: () => null,
     }),
-  ).toThrow(/^endpoint\.mutation\(\) in .*: `method` must be one of/);
+  ).toThrow(/^nestjs-endpoints: mutation\(\) in .*: `method` must be one of/);
 });
 
-test('a query that is not an object throws, naming the endpoint', () => {
+test('a query that is not an object throws, naming where the endpoint is defined', () => {
   expect(() =>
-    endpoint.query({
-      path: '/either',
-      // @ts-expect-error `query` is an object schema.
-      query: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
+    root.query({
+      route: '/either',
+      query: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]) as never,
       handler: () => null,
     }),
-  ).toThrow('The query of endpoint "Either" (POST /either) must be an object schema');
+  ).toThrow(
+    /^nestjs-endpoints: The query of query\(\) in .*descriptors\.spec\.ts must be an object schema/,
+  );
 });
 
-test('params that are not an object throw, naming the endpoint', () => {
+test('a path that is not an object throws, naming the endpoint', () => {
   expect(() =>
-    endpoint.query({
-      path: '/either/:id',
-      // @ts-expect-error `params` is an object schema.
-      params: z.union([z.object({ id: z.string() }), z.object({ id: z.number() })]),
+    root.query({
+      route: '/either/:id',
+      path: z.union([z.object({ id: z.string() }), z.object({ id: z.number() })]) as never,
       handler: () => null,
     }),
-  ).toThrow('The params of endpoint "Either" (POST /either/:id) must be an object schema');
+  ).toThrow('The path of endpoint "Either" (POST /either/:id) must be an object schema');
 });
 
 test('input is a named body', async () => {
-  const create = endpoint.mutation({
-    path: '/things/create',
+  const create = root.mutation({
+    route: '/things/create',
     input: z.object({ name: z.string() }),
     handler: () => null,
   });
@@ -258,39 +314,33 @@ test('input is a named body', async () => {
   expect(d.query).toBeUndefined();
 });
 
-test('outputs by status', async () => {
-  const make = endpoint.mutation({
-    path: '/make',
-    output: {
-      201: z.object({ id: z.number() }).meta({ description: 'Made' }),
-      400: z.string(),
-    },
-    handler: ({ response }) => response(201, { id: 1 }),
+test('the output is the body of its success response', async () => {
+  const make = root.mutation({
+    route: '/make',
+    output: z.object({ id: z.number() }).meta({ description: 'Made' }),
+    handler: () => ({ id: 1 }),
   });
-  const [d] = await describeApp([make]);
-  expect(d.outputs.map((o) => o.status)).toEqual([201, 400]);
-  expect(d.outputs.map((o) => o.schema.json)).toEqual([
-    { $ref: '#/components/schemas/Make201Output' },
-    { $ref: '#/components/schemas/Make400Output' },
-  ]);
-  expect(d.outputs.map((o) => o.description)).toEqual(['Made', undefined]);
+  const none = root.mutation({ route: '/make-none', handler: () => null });
+  const [d, n] = await describeApp([make, none]);
+  expect(d.output!.json).toEqual({ $ref: '#/components/schemas/MakeOutput' });
+  expect(n.output).toBeUndefined();
 });
 
 test("a schema's description describes the response or the request body it is, per endpoint", async () => {
   const user = z.object({ id: z.number() });
-  const shown = endpoint.query({
-    path: '/described/shown',
+  const shown = root.query({
+    route: '/described/shown',
     output: user.meta({ description: 'The user' }),
     handler: () => ({ id: 1 }),
   });
-  const made = endpoint.mutation({
-    path: '/described/made',
+  const made = root.mutation({
+    route: '/described/made',
     input: z.object({ name: z.string() }).describe('Who to make'),
-    output: { 201: user.meta({ description: 'Made' }), 409: user },
-    handler: ({ response }) => response(201, { id: 1 }),
+    output: user.meta({ description: 'Made' }),
+    handler: () => ({ id: 1 }),
   });
-  const plain = endpoint.mutation({
-    path: '/described/plain',
+  const plain = root.mutation({
+    route: '/described/plain',
     input: z.object({ name: z.string() }),
     output: user,
     handler: () => ({ id: 1 }),
@@ -299,32 +349,32 @@ test("a schema's description describes the response or the request body it is, p
   const { paths } = SwaggerModule.createDocument(app, new DocumentBuilder().build());
   const operation = (name: string) => Object.values(paths[`/described/${name}`]!)[0];
   expect(operation('shown').responses).toMatchObject({ 200: { description: 'The user' } });
-  expect(operation('made').responses).toMatchObject({
-    201: { description: 'Made' },
-    409: { description: '' },
+  expect(operation('made').responses).toEqual({
+    200: expect.objectContaining({ description: 'Made' }),
   });
   expect(operation('made').requestBody).toMatchObject({ description: 'Who to make' });
   expect(operation('plain').responses).toMatchObject({ 200: { description: '' } });
   expect(operation('plain').requestBody).not.toHaveProperty('description');
 });
 
-test('an output map has statuses for keys', () => {
+test('an output that is no Zod schema throws, naming the file', () => {
   expect(() =>
-    endpoint.query({
-      path: '/statuses-only',
-      // @ts-expect-error `ok` is not a status
-      output: { 200: z.object({ id: z.number() }), ok: z.object({ id: z.number() }) },
+    root.query({
+      route: '/by-status',
+      output: { 200: z.object({ id: z.number() }), 404: z.string() } as never,
       handler: () => {
         throw new Error('never called');
       },
     }),
-  ).toThrow('`output` must be a Zod schema, or an object of them by status code: `ok` is not one.');
+  ).toThrow(
+    /^nestjs-endpoints: query\(\) in .*descriptors\.spec\.ts: `output` must be a Zod schema\./,
+  );
 });
 
 test('two apps each collect their own endpoints', async () => {
-  const one = endpoint.query({ path: '/one', handler: () => 1 });
-  const two = endpoint.query({ path: '/two', handler: () => 2 });
-  const three = endpoint.query({ path: '/three', handler: () => 3 });
+  const one = root.query({ route: '/one', handler: () => 1 });
+  const two = root.query({ route: '/two', handler: () => 2 });
+  const three = root.query({ route: '/three', handler: () => 3 });
   const first = await describeApp([two, one]);
   const second = await describeApp([three]);
   expect(first.map((d) => d.operationId)).toEqual(['One', 'Two']);
@@ -332,57 +382,57 @@ test('two apps each collect their own endpoints', async () => {
 });
 
 test('paths carry the global prefix, except the routes it excludes', async () => {
-  const view = endpoint.query({
-    path: '/p/:id/view',
+  const view = root.query({
+    route: '/p/:id/view',
     handler: () => null,
   });
-  const health = endpoint.query({ path: '/health', handler: () => null });
+  const health = root.query({ route: '/health', handler: () => null });
   const app = await createHttpApp([view, health]);
   app.setGlobalPrefix('api/', { exclude: ['health'] });
-  expect(descriptorsOf(app).map((d) => d.path)).toEqual(['/api/p/{id}/view', '/health']);
+  expect(descriptorsOf(app).map((d) => d.url)).toEqual(['/api/p/{id}/view', '/health']);
 });
 
 test('paths carry the URI version, by default or by the method', async () => {
-  const plain = endpoint.query({ path: '/plain', handler: () => null });
-  const pinned = endpoint.query({
-    path: '/pinned',
+  const plain = root.query({ route: '/plain', handler: () => null });
+  const pinned = root.query({
+    route: '/pinned',
     decorators: [Version('2')],
     handler: () => null,
   });
   const app = await createHttpApp([plain, pinned]);
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
-  expect(descriptorsOf(app).map((d) => d.path)).toEqual(['/api/v1/plain', '/api/v2/pinned']);
+  expect(descriptorsOf(app).map((d) => d.url)).toEqual(['/api/v1/plain', '/api/v2/pinned']);
 });
 
 test('an endpoint served under several versions takes the first path', async () => {
-  const both = endpoint.query({
-    path: '/both',
+  const both = root.query({
+    route: '/both',
     decorators: [Version(['1', '2'])],
     handler: () => null,
   });
   const app = await createHttpApp([both]);
   app.enableVersioning({ type: VersioningType.URI });
-  expect(descriptorsOf(app).map((d) => d.path)).toEqual(['/v1/both']);
+  expect(descriptorsOf(app).map((d) => d.url)).toEqual(['/v1/both']);
 });
 
 test('an endpoint served under no version keeps the path it was set up with', async () => {
-  const none = endpoint.query({
-    path: '/r/:id/view',
+  const none = root.query({
+    route: '/r/:id/view',
     decorators: [Version([])],
     handler: () => null,
   });
   const app = await createHttpApp([none]);
   app.enableVersioning({ type: VersioningType.URI });
-  expect(descriptorsOf(app).map((d) => d.path)).toEqual(['/r/{id}/view']);
+  expect(descriptorsOf(app).map((d) => d.url)).toEqual(['/r/{id}/view']);
 });
 
 test('paths carry the module path a RouterModule mounts them under', async () => {
-  const list = endpoint.query({
-    path: '/users/list',
+  const list = root.query({
+    route: '/users/list',
     handler: () => null,
   });
-  const top = endpoint.query({ path: '/top', handler: () => null });
+  const top = root.query({ route: '/top', handler: () => null });
   @Module({ controllers: [list] })
   class AdminModule {}
   const app = await createHttpApp(
@@ -390,11 +440,11 @@ test('paths carry the module path a RouterModule mounts them under', async () =>
     [AdminModule, RouterModule.register([{ path: 'admin', module: AdminModule }])],
   );
   app.setGlobalPrefix('api');
-  expect(descriptorsOf(app).map((d) => d.path)).toEqual(['/api/admin/users/list', '/api/top']);
+  expect(descriptorsOf(app).map((d) => d.url)).toEqual(['/api/admin/users/list', '/api/top']);
 });
 
 test('an endpoint two modules mount is described once, under the first', async () => {
-  const list = endpoint.query({ path: '/twice/list', handler: () => null });
+  const list = root.query({ route: '/twice/list', handler: () => null });
   @Module({ controllers: [list] })
   class FirstModule {}
   @Module({ controllers: [list] })
@@ -404,20 +454,20 @@ test('an endpoint two modules mount is described once, under the first', async (
     RouterModule.register([{ path: 'second', module: SecondModule }]),
   ];
   const paths = async (...modules: Type[]) =>
-    descriptorsOf(await createHttpApp([], mounted(...modules))).map((d) => d.path);
+    descriptorsOf(await createHttpApp([], mounted(...modules))).map((d) => d.url);
   expect(await paths(FirstModule, SecondModule)).toEqual(['/twice/list']);
   expect(await paths(SecondModule, FirstModule)).toEqual(['/second/twice/list']);
 });
 
 test('every descriptor path is a path of the OpenAPI document', async () => {
-  const plain = endpoint.query({ path: '/plain', handler: () => null });
-  const both = endpoint.query({
-    path: '/both',
+  const plain = root.query({ route: '/plain', handler: () => null });
+  const both = root.query({
+    route: '/both',
     decorators: [Version(['2', '1'])],
     handler: () => null,
   });
-  const list = endpoint.query({
-    path: '/users/list',
+  const list = root.query({
+    route: '/users/list',
     handler: () => null,
   });
   @Module({ controllers: [list] })
@@ -429,7 +479,7 @@ test('every descriptor path is a path of the OpenAPI document', async () => {
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
-  const paths = descriptorsOf(app).map((d) => d.path);
+  const paths = descriptorsOf(app).map((d) => d.url);
   expect(paths).toEqual(['/api/v1/admin/users/list', '/api/v1/plain', '/api/v2/both']);
   for (const path of paths) {
     expect(document.paths[path]).toBeDefined();
@@ -437,26 +487,26 @@ test('every descriptor path is a path of the OpenAPI document', async () => {
 });
 
 test('the OpenAPI document has the endpoints of a router another lists, under both base paths', async () => {
-  const shared = EndpointRouter.create({
-    rootDirectory: import.meta.dirname + '/../test/fixtures/routing/empty',
-    basePath: 'shared',
-    namespace: 'shared',
-    endpoints: (): Type[] => [ping],
+  const shared = await tree({
+    'router.ts': { router: { baseRoute: 'shared', namespace: 'shared' } },
+    'ping.endpoint.ts': {
+      query: {
+        route: 'ping',
+        method: 'get',
+        output: z.object({ pong: z.boolean() }).meta({ id: 'Pong' }),
+        handler: () => ({ pong: true }),
+      },
+    },
   });
-  const ping = shared.endpoint.query({
-    path: 'ping',
-    method: 'get',
-    output: z.object({ pong: z.boolean() }).meta({ id: 'Pong' }),
-    handler: () => ({ pong: true }),
+  const listed = (await shared.load('router.ts')).default;
+  const listing = await tree({
+    'router.ts': {
+      router: { baseRoute: 'api', externalRouters: [listed.register({ baseRoute: 'common' })] },
+    },
   });
-  const root = EndpointRouter.create({
-    rootDirectory: import.meta.dirname + '/../test/fixtures/routing/empty',
-    basePath: 'api',
-    routers: [shared.register({ basePath: 'common' })],
-  });
-  const app = await createHttpApp([], [root]);
+  const app = await createHttpApp([], [(await listing.load('router.ts')).default]);
   const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
-  expect(descriptorsOf(app).map((d) => [d.path, d.namespaceChain])).toEqual([
+  expect(descriptorsOf(app).map((d) => [d.url, d.namespaceChain])).toEqual([
     ['/api/common/ping', ['shared']],
   ]);
   expect(document.paths['/api/common/ping']?.get?.operationId).toBe('ApiCommonPing');
@@ -464,13 +514,13 @@ test('the OpenAPI document has the endpoints of a router another lists, under bo
 });
 
 test('each operation of the OpenAPI document carries its kind', async () => {
-  const find = endpoint.query({ path: '/kind/find', handler: () => null });
-  const make = endpoint.mutation({
-    path: '/kind/make',
+  const find = root.query({ route: '/kind/find', handler: () => null });
+  const make = root.mutation({
+    route: '/kind/make',
     handler: () => null,
   });
-  const fetch = endpoint.query({
-    path: '/kind/fetch',
+  const fetch = root.query({
+    route: '/kind/fetch',
     method: 'get',
     handler: () => null,
   });
@@ -484,10 +534,24 @@ test('each operation of the OpenAPI document carries its kind', async () => {
 });
 
 test('the OpenAPI document gives an endpoint without output a 200', async () => {
-  const purge = endpoint.mutation({ path: '/purge', handler: () => null });
+  const purge = root.mutation({ route: '/purge', handler: () => null });
   const app = await createHttpApp([purge]);
   const { paths } = SwaggerModule.createDocument(app, new DocumentBuilder().build());
   expect(Object.keys(paths['/purge'].post!.responses)).toEqual(['200']);
+});
+
+test('the OpenAPI document has HEAD and OPTIONS operations, a HEAD one with no response body', async () => {
+  const exists = root.query({ route: '/thing', method: 'head', handler: () => undefined });
+  const allow = root.query({
+    route: '/thing',
+    method: 'options',
+    output: z.object({ methods: z.array(z.string()) }),
+    handler: () => ({ methods: ['HEAD', 'OPTIONS'] }),
+  });
+  const app = await createHttpApp([exists, allow]);
+  const { paths } = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+  expect(paths['/thing']!.head!.responses).toEqual({ '200': { description: '' } });
+  expect(paths['/thing']!.options!.responses['200']).toHaveProperty('content');
 });
 
 test('filterDescriptors keeps listed top-level namespaces', () => {

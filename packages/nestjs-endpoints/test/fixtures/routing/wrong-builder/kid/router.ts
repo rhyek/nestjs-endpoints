@@ -1,3 +1,3 @@
 import parent from '../router';
 
-export default parent.child();
+export default parent.subrouter();

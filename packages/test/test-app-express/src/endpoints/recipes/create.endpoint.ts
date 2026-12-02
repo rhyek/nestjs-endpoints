@@ -1,7 +1,8 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { RecipesRepository } from './repository.service';
+import router from './router';
 
-export default endpoint.query({
+export default router.query({
   input: z.object({
     name: z.string(),
   }),

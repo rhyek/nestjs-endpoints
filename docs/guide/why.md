@@ -12,7 +12,7 @@ nestjs-endpoints has you describe a route once, in one file, and derives the res
 ## The same route, twice
 
 Here is a route that creates an order, as a NestJS controller that validates with Zod. It
-relies on NestJS's `StandardSchemaValidationPipe` being bound globally, in `main.ts`:
+relies on NestJS's [`StandardSchemaValidationPipe`](https://docs.nestjs.com/application/validation#schema-based-validation) being bound globally, in `main.ts`:
 
 ```ts twoslash
 // @filename: src/orders/orders.sample.ts
@@ -62,10 +62,11 @@ And as an <Endpoint>endpoint</Endpoint>:
 // @filename: src/endpoints/orders/create.sample.ts
 // ---cut---
 // src/endpoints/orders/create.endpoint.ts
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { OrdersService } from './orders.service.js';
+import router from './router.js';
 
-export default endpoint.mutation({
+export default router.mutation({
   input: z.object({
     productId: z.string(),
     quantity: z.number().int().min(1),
@@ -79,17 +80,57 @@ export default endpoint.mutation({
 });
 ```
 
-Both serve `POST /orders/create`, validate the body, and validate the response. The differences
-are in what you leave out, and in what the compiler can check:
+## A client for the front end
 
-| | Controller | <Endpoint>Endpoint</Endpoint> |
-| --- | --- | --- |
-| The route's path | In `@Controller()` and `@Post()` | The file's path |
-| The handler's parameter types | Written beside each schema | Inferred from the schemas |
-| What a schema is given | Every argument, through every pipe | Only its own value |
-| The return value | Validated when the request runs | Also checked by the compiler, against `output` |
-| Registering it | Listed in a module's `controllers` | Found by the router |
-| A client for the front end | Yours to generate | Generated from the same schemas |
+The same schemas generate a typed client for your front end: a [fetch](../clients/fetch.md) or
+[axios](../clients/axios.md) client, or a [React Query](../clients/react-query.md) client with a hook for every
+<Endpoint>endpoint</Endpoint>. Here is a component that calls `POST /orders/create`:
+
+```tsx twoslash
+import { useApiClient } from './generated/react-query-client.js';
+// ---cut---
+export function BuyButton({ productId }: { productId: string }) {
+  const client = useApiClient();
+  const create = client.orders.useCreate();
+
+  if (create.data) {
+    return <p>Order #{create.data.id} is {create.data.status}</p>;
+  }
+  return (
+    <button
+      disabled={create.isPending}
+      onClick={() =>
+        create.mutate({ body: { productId, quantity: 1 } })
+      }
+    >
+      Buy
+    </button>
+  );
+}
+```
+
+The request body and the response are typed from `input` and `output`, so a change to either
+reaches the front end as a type error. See [Generating clients](../clients/codegen.md).
+
+## Router scope {#declared-once}
+
+In NestJS a guard or an interceptor is
+[global-scoped, controller-scoped or method-scoped](https://docs.nestjs.com/guards#binding-guards),
+and middleware runs for the path strings or controller classes that a module's
+[`configure()`](https://docs.nestjs.com/middleware#applying-middleware) lists, anywhere in the
+app.
+
+A nestjs-endpoints router adds a scope between global and controller, for all of them: what it
+declares applies to every <Endpoint>endpoint</Endpoint> in its folder, to its
+[subrouters](./routers.md#subrouters) and to theirs, and to nothing outside it. That holds for
+its guards, interceptors and middleware, its `context`, its providers and imports, and its
+lifecycle hooks.
+
+<llm-exclude>
+<ScopeGraph />
+</llm-exclude>
+
+See [Router scope](./router-scope.md).
 
 ## What you get
 
@@ -97,11 +138,12 @@ are in what you leave out, and in what the compiler can check:
   [REPR pattern](https://www.apitemplatepack.com/docs/introduction/repr-pattern/). The handler
   does the work with what it injects, the database included; a service is for domain logic
   several endpoints share. See [Recommended architecture](./architecture.md).
-- **[Types](./type-safety.md) and validation from the schemas**, for requests and responses.
-- **[File-based routing](./file-based-routing.md)**, and [routers](./routers.md) that give a
-  folder its own providers and guards, [which NestJS can't](./improvements.md).
-- **[Faster validation](./performance.md)**, and a [typed client](../clients/codegen.md) for
-  axios or React Query.
+- **Types and validation from the schemas**, for requests and responses.
+- **[File-based routing](./file-based-routing.md)**, and [router scope](#declared-once): a
+  [router](./routers.md) gives a folder its own providers, guards, interceptors and middleware,
+  which NestJS can't.
+- **[Faster validation](./performance.md)**, and a [typed client](../clients/codegen.md) on
+  fetch, axios or React Query.
 
 It leaves NestJS alone: an <Endpoint>endpoint</Endpoint> is a controller class. See
 [How it fits NestJS](./nestjs.md).
@@ -114,9 +156,10 @@ It is opinionated in a few places:
   operations (`/orders/create`, `/orders/list`) more than as REST resources. An endpoint that
   needs another method [sets `method`](./endpoints.md#http-method).
 - **Zod is the schema library.** Zod 4.1 or later.
-- **ESM only.** The project needs `"type": "module"`.
+- **ESM only.** The project needs [`"type": "module"`](https://nodejs.org/api/packages.html#type).
 - **File-based routing needs the files on disk.** A build that bundles the app into one file
-  (Webpack, `nest build --webpack`) is [not supported](./file-based-routing.md#builds).
+  (Rspack, [`nest build --builder rspack`](https://docs.nestjs.com/cli/usages#nest-build), or Webpack)
+  is [not supported](./file-based-routing.md#builds).
 
 ## Where the ideas come from
 

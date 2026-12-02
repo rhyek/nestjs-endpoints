@@ -1,3 +1,3 @@
-import { endpoint } from '../../../../../src/endpoint-fn';
+import { kept } from './router';
 
-export default endpoint.query({ handler: () => 'kept' });
+export default kept.query({ handler: () => 'kept' });

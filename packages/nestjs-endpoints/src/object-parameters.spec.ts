@@ -1,5 +1,10 @@
 import z from 'zod';
-import { convertObject, loneValuesAsArrays, type ObjectParameter } from './object-parameters';
+import {
+  convertObject,
+  loneValuesAsArrays,
+  type ObjectParameter,
+  parametersReader,
+} from './object-parameters';
 
 describe('convertObject', () => {
   test('splits one conversion', () => {
@@ -105,5 +110,39 @@ describe('loneValuesAsArrays', () => {
     expect(read(query)).toBe(query);
     expect(read({})).toEqual({});
     expect(read(undefined)).toBeUndefined();
+  });
+});
+
+describe('parametersReader', () => {
+  const parameter = (name: string, shape: ObjectParameter['shape']): ObjectParameter => ({
+    name,
+    required: false,
+    schema: {},
+    shape,
+  });
+
+  test('a missing object is read as an empty one', () => {
+    expect(parametersReader([parameter('q', 'value')], { others: 'kept' })(undefined)).toEqual({});
+    expect(parametersReader([parameter('q', 'value')], { others: 'dropped' })(undefined)).toEqual(
+      {},
+    );
+  });
+
+  test('keeps or drops the values the object does not name', () => {
+    const raw = { q: 'a', other: 'b' };
+    const parameters = [parameter('q', 'value')];
+    expect(parametersReader(parameters, { others: 'kept' })(raw)).toBe(raw);
+    expect(parametersReader(parameters, { others: 'dropped' })(raw)).toEqual({ q: 'a' });
+  });
+
+  test('reads a lone value of an array parameter as a one-item array', () => {
+    const parameters = [parameter('tags', 'array')];
+    expect(parametersReader(parameters, { others: 'kept' })({ tags: 'a', q: 'x' })).toEqual({
+      tags: ['a'],
+      q: 'x',
+    });
+    expect(parametersReader(parameters, { others: 'dropped' })({ tags: 'a', q: 'x' })).toEqual({
+      tags: ['a'],
+    });
   });
 });

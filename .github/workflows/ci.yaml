@@ -59,7 +59,7 @@ jobs:
       - run: pnpm --filter nestjs-endpoints-docs check
 
   test:
-    name: test (${{ matrix.suite }})
+    name: test (${{ matrix.suite }}, node ${{ matrix.node }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -67,8 +67,12 @@ jobs:
       # One suite failing doesn't cancel the others, so a run reports every suite that fails.
       fail-fast: false
       matrix:
-        # The suites of scripts/test.sh.
-        suite: [unit, express, fastify, node, react-query, example, journey]
+        # The suites of scripts/test.sh, but the journey, which has a job of its own.
+        suite: [unit, express, fastify, node, react-query, example]
+        # The two floors of `engines.node` in packages/nestjs-endpoints/package.json: the first
+        # releases of 24 and 26 with the fix that lets a recursive fs.watch be unref'd on Linux.
+        # The routing-file watcher relies on it, and an older one keeps the app's process alive.
+        node: ['24.22.0', '26.9.0']
     env:
       SKIP_SIMPLE_GIT_HOOKS: 1
       SUITE: ${{ matrix.suite }}
@@ -83,7 +87,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: '.tool-versions'
+          node-version: ${{ matrix.node }}
 
       - run: pnpm install --frozen-lockfile
 
@@ -95,18 +99,54 @@ jobs:
       - if: matrix.suite == 'example'
         run: pnpm --dir examples/file-based-routing install --frozen-lockfile
 
-      # The journey loads its web app in a browser, which only that suite needs.
-      - if: matrix.suite == 'journey'
-        run: pnpm --filter test-journey exec playwright install --with-deps chromium
-
       - run: ./scripts/test.sh "$SUITE"
+
+  journey:
+    name: dev journey (${{ matrix.runner }}, node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each way the Development guide runs an app while you work on it, each of which the docs
+        # say works (packages/test/test-journey/test/runner.ts): `nest start --watch`, and
+        # `node --watch` with the oxc or the SWC loader.
+        runner: [nest, oxc, swc]
+        # The two floors of `engines.node`, as in the `test` job.
+        node: ['24.22.0', '26.9.0']
+    env:
+      SKIP_SIMPLE_GIT_HOOKS: 1
+      JOURNEY_RUNNER: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.15.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - run: pnpm install --frozen-lockfile
+
+      # The project the journey makes installs the library from `dist/`.
+      - run: ./scripts/build.sh
+
+      # The journey loads its web app in a browser.
+      - run: pnpm --filter test-journey exec playwright install --with-deps chromium
+
+      - run: ./scripts/test.sh journey
 
   # The one required status check for merging into `main` (.github/rulesets/main.json). It waits
   # for every other job in this workflow and passes when each one succeeded or skipped itself, so
   # a job can be added, split or given an `if:` without touching the ruleset. It runs always,
   # cancelled runs included, so it reports a failure rather than being skipped itself.
   check:
-    needs: [lint, test] # every other job in this workflow
+    needs: [lint, test, journey] # every other job in this workflow
     if: always()
     runs-on: ubuntu-latest
     permissions: {}

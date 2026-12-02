@@ -8,6 +8,7 @@ function Orders() {
   const orders = client.orders.useList({
     query: { page: 1 },
     body: { status: 'paid' },
+    //      ^?
   });
 
   return (

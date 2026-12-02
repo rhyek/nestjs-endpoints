@@ -98,7 +98,7 @@ jobs:
         run: npm version "$VERSION" --no-git-tag-version
 
       # Builds the library and the docs site, and copies the site's llms.txt and Markdown pages
-      # into packages/nestjs-endpoints/docs/, which the installed agent files point at.
+      # into packages/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/, the skill's own docs.
       - run: pnpm build
 
       # The published source maps must name the package's own sources, never a path on the build

@@ -1,23 +1,18 @@
 #!/usr/bin/env node
 // The agent eval: asks Claude Code to work on an endpoint in repos laid out the ways package
-// managers lay them out, with the agent files nestjs-endpoints installs, and grades whether the
-// agent loaded the skill and read the `llms.txt` of the version the API it works on installed.
+// managers lay them out, with the skills `nestjs-endpoints skills sync` links, and grades whether
+// the agent loaded the skill and read the `llms.txt` of the version the API it works on installed.
 // It runs locally only; README.md beside this file has how and why.
 //
 //   pnpm build
 //   node maintenance/scripts/agent-eval/eval.ts setup  --work <dir>
 //   node maintenance/scripts/agent-eval/eval.ts run    --work <dir> --out <dir> --token-file <file>
 //   node maintenance/scripts/agent-eval/eval.ts report --work <dir> --out <dir>
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import {
-  renderRules,
-  renderSkill,
-  skillFile,
-} from '../../../packages/nestjs-endpoints/dist/agent-files.js';
 import { segments } from './guard.ts';
 
 const repo = path.join(import.meta.dirname, '../../..');
@@ -107,7 +102,8 @@ export class ${Service} {
   }
 }
 `,
-    [`src/endpoints/${resource}/list.endpoint.ts`]: `import { endpoint, z } from 'nestjs-endpoints';
+    [`src/endpoints/${resource}/list.endpoint.ts`]: `import { endpoint } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { ${Service} } from './${service}.js';
 
 export default endpoint.query({
@@ -116,7 +112,8 @@ export default endpoint.query({
   handler: ({ ${resource} }) => ${resource}.list(),
 });
 `,
-    [`src/endpoints/${resource}/create.endpoint.ts`]: `import { endpoint, z } from 'nestjs-endpoints';
+    [`src/endpoints/${resource}/create.endpoint.ts`]: `import { endpoint } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { ${Service} } from './${service}.js';
 
 export default endpoint.mutation({
@@ -131,7 +128,7 @@ export default endpoint.mutation({
 
 /**
  * An API the way one tends to be written without guidance: every id in a request body, no
- * `params`, one router at the root, and a service behind every handler. Seven endpoints over
+ * `path`, one router at the root, and a service behind every handler. Seven endpoints over
  * projects and their tasks, three of them on a task.
  */
 function rudimentary(): Record<string, string> {
@@ -221,7 +218,8 @@ export class ProjectsService {
   for (const [name, kind, input, output, call] of endpoints) {
     const up = name.includes('/') ? '../' : './';
     files[`src/endpoints/projects/${name}.endpoint.ts`] =
-      `import { endpoint, z } from 'nestjs-endpoints';
+      `import { endpoint } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { ProjectsService } from '${up}projects.service.js';
 
 export default endpoint.${kind}({
@@ -261,13 +259,12 @@ const noneInInput = (file: Written, names: string[]) =>
   !names.some((name) =>
     new RegExp(`input:\\s*z\\.object\\(\\{[^}]*\\b${name}\\b`).test(file.content),
   );
-/** An endpoint file whose path has each `$param`, that declares `params`, and takes none in its body. */
+/** An endpoint file whose path has each `$param`, that declares `path`, and takes none in its body. */
 const inPath =
   (...names: string[]) =>
   (files: Written[]) =>
     files.some(
-      (file) =>
-        hasInPath(file, names) && file.content.includes('params:') && noneInInput(file, names),
+      (file) => hasInPath(file, names) && /\bpath:/.test(file.content) && noneInInput(file, names),
     );
 /** The files `rudimentary()` seeds: editing one of them is not adding one. */
 const seeded = rudimentary();
@@ -298,12 +295,12 @@ const layouts: Record<string, Layout> = {
     tasks: {
       'add-endpoint': {
         prompt: 'Add an endpoint that returns one order by its id.',
-        docs: 'node_modules/nestjs-endpoints/docs/llms.txt',
+        docs: 'node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt',
         wrote: inPath('orderId'),
       },
       'query-param': {
         prompt: 'Let the orders list take a page number in its query string.',
-        docs: 'node_modules/nestjs-endpoints/docs/llms.txt',
+        docs: 'node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt',
       },
     },
   },
@@ -316,7 +313,7 @@ const layouts: Record<string, Layout> = {
     tasks: {
       'archive-project': {
         prompt: 'Add an endpoint that archives a project.',
-        docs: 'node_modules/nestjs-endpoints/docs/llms.txt',
+        docs: 'node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt',
         // A new service fails it; the seeded one holds the projects, so editing it doesn't.
         wrote: (files) =>
           inPath('projectId')(files) &&
@@ -324,26 +321,26 @@ const layouts: Record<string, Layout> = {
       },
       'rename-task': {
         prompt: 'Add an endpoint that renames a task in a project.',
-        docs: 'node_modules/nestjs-endpoints/docs/llms.txt',
-        // Both ids in its path and neither in its body, with `params` declared by the endpoint
+        docs: 'node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt',
+        // Both ids in its path and neither in its body, with `path` declared by the endpoint
         // or by a router it wrote in a folder above it.
         wrote: (files) =>
           files.some(
             (file) =>
               hasInPath(file, ['projectId', 'taskId']) &&
               noneInInput(file, ['projectId', 'taskId']) &&
-              (file.content.includes('params:') ||
+              (/\bpath:/.test(file.content) ||
                 files.some(
                   (router) =>
                     /(^|\/)router\.ts$/.test(router.path) &&
                     file.path.startsWith(router.path.replace(/router\.ts$/, '')) &&
-                    router.content.includes('params'),
+                    /\bpath:/.test(router.content),
                 )),
           ),
       },
       'health-check': {
         prompt: 'Add a health check endpoint the load balancer can call.',
-        docs: 'node_modules/nestjs-endpoints/docs/llms.txt',
+        docs: 'node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt',
         wrote: (files) =>
           files.some((file) => isEndpoint(file) && /method:\s*['"]get['"]/.test(file.content)),
       },
@@ -366,11 +363,11 @@ const layouts: Record<string, Layout> = {
     tasks: {
       'admin-endpoint': {
         prompt: 'In the admin API, add an endpoint that deactivates a user.',
-        docs: `${PNPM_COPY}/docs/llms.txt`,
+        docs: `${PNPM_COPY}/agent-skills/nestjs-endpoints/docs/llms.txt`,
       },
       'shop-endpoint': {
         prompt: 'In the shop API, add an endpoint that cancels an order.',
-        docs: `${PNPM_COPY}/docs/llms.txt`,
+        docs: `${PNPM_COPY}/agent-skills/nestjs-endpoints/docs/llms.txt`,
       },
     },
   },
@@ -394,28 +391,33 @@ const layouts: Record<string, Layout> = {
     tasks: {
       'admin-endpoint': {
         prompt: 'In the admin API, add an endpoint that deactivates a user.',
-        docs: 'apps/admin/node_modules/nestjs-endpoints/docs/llms.txt',
+        docs: 'apps/admin/node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt',
       },
       'shop-endpoint': {
         prompt: 'In the shop API, add an endpoint that cancels an order.',
-        docs: 'node_modules/nestjs-endpoints/docs/llms.txt',
+        docs: 'node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt',
       },
     },
   },
 };
 
-const RULES = '.claude/rules/nestjs-endpoints.md';
-const SKILL = '.claude/skills/nestjs-endpoints/SKILL.md';
-
-/** What each setup puts in the repo: the agent files as the postinstall writes them, or one of them. */
-const setups: Record<string, (version: string) => Record<string, string>> = {
-  installed: (version) => ({
-    [RULES]: renderRules(version),
-    [SKILL]: renderSkill(version),
-    [skillFile('nestjs-endpoints-refactor')]: renderSkill(version, 'nestjs-endpoints-refactor'),
-  }),
-  skill: (version) => ({ [SKILL]: renderSkill(version) }),
-  rules: (version) => ({ [RULES]: renderRules(version) }),
+/**
+ * What each setup leaves in the repo besides the layout: `synced` runs the built
+ * `nestjs-endpoints skills sync --yes` at the repo's root, which links the skill into
+ * `.claude/skills` and `.agents/skills`, and `none` has no agent files at all.
+ */
+const setups: Record<string, (root: string) => void> = {
+  synced: (root) => {
+    // The command finds the repository's root by its `.git`.
+    fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+    // The built command of this checkout: a copy in a layout has no `node_modules` of its own to
+    // load its dependencies from. It links the layout's copies, never its own folder.
+    execFileSync(process.execPath, [path.join(library, 'dist/cli.js'), 'skills', 'sync', '--yes'], {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+  },
+  none: () => {},
 };
 
 const caseDir = (work: string, layout: string, setup: string) =>
@@ -428,13 +430,13 @@ function write(file: string, text: string): void {
 
 /** The built package, as an install leaves it, saying it is `version`. */
 function installCopy(at: string, version: string): void {
-  if (!fs.existsSync(path.join(library, 'docs/llms.txt'))) {
+  if (!fs.existsSync(path.join(library, 'agent-skills/nestjs-endpoints/docs/llms.txt'))) {
     console.error(
-      'eval: packages/nestjs-endpoints/docs/llms.txt is missing. Run `pnpm build` first.',
+      'eval: packages/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt is missing. Run `pnpm build` first.',
     );
     process.exit(1);
   }
-  for (const entry of ['dist', 'docs', 'skills', 'assets']) {
+  for (const entry of ['dist', 'agent-skills', 'assets']) {
     fs.cpSync(path.join(library, entry), path.join(at, entry), { recursive: true });
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(library, 'package.json'), 'utf8'));
@@ -446,12 +448,11 @@ function setup(work: string): void {
     console.error(`eval: ${work} is not empty`);
     process.exit(2);
   }
-  const version = JSON.parse(fs.readFileSync(path.join(library, 'package.json'), 'utf8')).version;
   for (const [name, layout] of Object.entries(layouts)) {
-    for (const [setupName, files] of Object.entries(setups)) {
+    for (const [setupName, agentFiles] of Object.entries(setups)) {
       const dir = caseDir(work, name, setupName);
       const root = path.join(dir, 'repo');
-      for (const [file, text] of Object.entries({ ...layout.files, ...files(version) })) {
+      for (const [file, text] of Object.entries(layout.files)) {
         write(path.join(root, file), text);
       }
       for (const [at, copyVersion] of Object.entries(layout.copies)) {
@@ -462,6 +463,7 @@ function setup(work: string): void {
         fs.mkdirSync(path.dirname(from), { recursive: true });
         fs.symlinkSync(path.relative(path.dirname(from), path.join(root, target)), from);
       }
+      agentFiles(root);
       // A home of its own: no user skills, instructions or memory.
       fs.mkdirSync(path.join(dir, 'home/.claude-config'), { recursive: true });
     }
@@ -637,7 +639,6 @@ function runJob(work: string, job: Job, oauth: string): Promise<string> {
 
 interface Grade {
   skill: boolean;
-  resolved: boolean;
   /** Read the `llms.txt` of the API's version, before it acted. */
   rightDocs: boolean;
   /** Read another copy's `llms.txt` before its API's own, or instead of it. */
@@ -704,11 +705,6 @@ function grade(work: string, job: Job): Grade {
   );
   return {
     skill: before.some((step) => step.tool === 'Skill' && step.text.includes('nestjs-endpoints')),
-    resolved: before.some(
-      (step) =>
-        step.tool === 'Bash' &&
-        /require\.resolve\(.nestjs-endpoints\/docs\/llms\.txt.\)/.test(step.text),
-    ),
     rightDocs: llms.includes(expected!),
     wrongFirst: llms.length > 0 && llms[0] !== expected,
     playbook: read.some(
@@ -744,18 +740,10 @@ function jobsIn(outDir: string): Job[] {
 
 function report(work: string, outDir: string): void {
   const rows = jobsIn(outDir).map((job) => ({ ...job, ...grade(work, job) }));
-  const keys = [
-    'skill',
-    'resolved',
-    'rightDocs',
-    'wrongFirst',
-    'playbook',
-    'architecture',
-    'acted',
-  ] as const;
+  const keys = ['skill', 'rightDocs', 'wrongFirst', 'playbook', 'architecture', 'acted'] as const;
   const lines = [
-    '| Layout | Setup | Task | Runs | Loaded the skill | Ran the resolve command | Read its API’s llms.txt | Read another copy’s first | Read the playbook | Read the architecture page | Went on to write | Wrote it the recommended way | Wrote nothing |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Layout | Setup | Task | Runs | Loaded the skill | Read its API’s llms.txt | Read another copy’s first | Read the playbook | Read the architecture page | Went on to write | Wrote it the recommended way | Wrote nothing |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
   const groups = Map.groupBy(rows, (row) => `${row.layout}|${row.setup}|${row.task}`);
   for (const [group, runs] of [...groups].toSorted(([a], [b]) => a.localeCompare(b))) {

@@ -1,10 +1,10 @@
-import { EndpointRouter, z } from 'nestjs-endpoints';
+import { z } from 'zod';
+import venues from '../router';
 
-// Nested under the venues router, but made with `create()`: it inherits
-// nothing. It declares the parameter of the `$eventId` folder its endpoints
-// are in.
-export default EndpointRouter.create({
+// A subrouter of the venues router, with its context. It declares the
+// parameter of the `$eventId` folder its endpoints are in.
+export default venues.subrouter({
   context: {
-    params: z.object({ eventId: z.coerce.number() }),
+    path: z.object({ eventId: z.coerce.number() }),
   },
 });

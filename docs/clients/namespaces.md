@@ -5,16 +5,24 @@ description: Router namespaces nest operations in the generated clients, and a c
 # Namespaces
 
 A namespace decides where an operation sits **in the generated client**. A router that declares
-one puts its endpoints in a nested object named after it, so the client's shape follows your
-routers:
+one puts its endpoints in a nested object named after it, so the client's shape follows that of
+your routers.
 
-```ts
-// src/endpoints/shop/router.ts
-export default EndpointRouter.create({ namespace: true });
+::: code-group
 
-// src/endpoints/shop/recipes/router.ts
-export default EndpointRouter.create({ namespace: true });
+```ts [shop/router.ts]
+import rootRouter from '../router.js';
+
+export default rootRouter.subrouter({ namespace: true });
 ```
+
+```ts [shop/recipes/router.ts]
+import shopRouter from '../router.js';
+
+export default shopRouter.subrouter({ namespace: true });
+```
+
+:::
 
 ```ts
 // the request function and its hook, side by side
@@ -30,7 +38,7 @@ its full name: `client.shopRecipesCreate()`.
 | Value | Meaning |
 | --- | --- |
 | Left out, or `false` | The router adds nothing. Its endpoints sit in its parent's namespace. |
-| `true` | The router's `basePath` if it sets one, otherwise the name of its `router.ts`'s folder. |
+| `true` | On a subrouter, the last segment of its `baseRoute` if it sets one, otherwise the name of its `router.ts`'s folder. On a router made with `router()`, the last segment of its `baseRoute`, or of the one [`register()`](../guide/routers.md#a-router-from-another-package) gives it; `root` for a router at `/`. |
 | A string | That exact name. |
 
 A folder with no `router.ts` is part of the URL but not of the namespace. Under a `shop`
@@ -55,6 +63,10 @@ A router's `description` becomes a comment on its namespace's object in the clie
 | `shop/recipes/edit/$recipeId.endpoint.ts` | `client.shop.recipes.edit({ path: { recipeId } })` |
 | `shop/catering/book.endpoint.ts` | `client.shop.cateringBook()` |
 
+**`interceptors` and `axios` are taken at the top of every client**, by its
+[interceptors](./calls.md#interceptors) and the axios client's instance: a top-level namespace or
+an operation outside any namespace with either name fails the client's generation.
+
 **Give an endpoint file a name of its own in a namespaced folder.** A bare `endpoint.ts` in
 `shop/recipes/` has the id `ShopRecipes`, which is the whole namespace, so it keeps its full name:
 `client.shop.recipes.shopRecipes()`.
@@ -65,7 +77,7 @@ One server can generate several clients, each limited to the top-level namespace
 
 ```ts
 NestjsEndpoints.forRoot({
-  router: { rootDirectory: './endpoints' },
+  router,
   clients: () => {
     const generated = path.join(
       import.meta.dirname,

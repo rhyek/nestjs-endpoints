@@ -1,3 +1,3 @@
-import router from './router.module';
+import router from './router';
 
-export default router.endpoint.query({ handler: ({ access }) => access.granted });
+export default router.query({ handler: ({ access }) => access.granted });

@@ -7,7 +7,7 @@ import { RecipesRepository } from '../src/endpoints/recipes/repository.service';
 import searchEndpoint from '../src/endpoints/search.endpoint';
 import userCreateEndpoint from '../src/endpoints/user/create.endpoint';
 import userFindEndpoint from '../src/endpoints/user/find.endpoint';
-import { userListNoPath as userListNoPathEndpoint } from '../src/endpoints/user/list/user-list-no-path.endpoint';
+import userListNoPathEndpoint from '../src/endpoints/user/list/user-list-no-path.endpoint';
 import userPurgeEndpoint from '../src/endpoints/user/purge.endpoint';
 import { UserRepository } from '../src/endpoints/user/user.repository';
 import { UserRepositoryToken } from '../src/endpoints/user/user.repository.token';
@@ -76,7 +76,7 @@ test('can test controllers directly without http pipeline', async () => {
   await expect(userListNoPath.invoke()).resolves.toEqual([]);
 });
 
-test('invoke takes path params under `params`, beside the input', async () => {
+test('invoke takes path parameters under `path`, beside the input', async () => {
   const moduleFixture: TestingModule = await Test.createTestingModule({
     controllers: [recipesEditEndpoint],
     providers: [RecipesRepository],
@@ -90,12 +90,12 @@ test('invoke takes path params under `params`, beside the input', async () => {
   const recipesEdit = app.get(recipesEditEndpoint);
   // Path param strings get coerced by the Zod schema, just like an HTTP call.
   await expect(
-    recipesEdit.invoke({ params: { recipeId: '1' }, input: { name: 'Margherita' } }),
+    recipesEdit.invoke({ path: { recipeId: '1' }, input: { name: 'Margherita' } }),
   ).resolves.toEqual({ id: 1, name: 'Margherita' });
 
-  // Validation errors on params should surface as ZodValidationException.
+  // Validation errors on path parameters should surface as ZodValidationException.
   try {
-    await recipesEdit.invoke({ params: { recipeId: 'nope' }, input: { name: 'X' } });
+    await recipesEdit.invoke({ path: { recipeId: 'nope' }, input: { name: 'X' } });
     throw new Error('Should not reach here');
   } catch (error) {
     expect(error).toBeInstanceOf(ZodValidationException);

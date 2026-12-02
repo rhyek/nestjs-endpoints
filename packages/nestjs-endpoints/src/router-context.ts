@@ -1,18 +1,27 @@
 import { z } from 'zod';
-import type { InjectOnRequestMap, InjectProvidersMap } from './injections';
+import { failure } from './failure';
+import type { Injected, InjectOnRequestMap, InjectProvidersMap } from './injections';
 
 /**
- * What a router gives every endpoint built with its `endpoint`: its own, over
- * what the router it is a child of gives.
+ * What a router gives every endpoint built with its `query()` and `mutation()`: its own,
+ * over what its parent gives.
  */
 export type RouterContext = {
   inject?: InjectProvidersMap;
   injectOnRequest?: InjectOnRequestMap;
   /** Path parameters, of the endpoint's URL or of a folder above it. */
-  params?: z.ZodObject;
+  path?: z.ZodObject;
 };
 
 type Injections = Pick<RouterContext, 'inject' | 'injectOnRequest'>;
+
+/**
+ * What a router's context gives, as a handler and an async interceptor have it: each key of the
+ * two injection maps, and `path` where the router has one.
+ */
+export type GivenContext<Inject, OnRequest, Path> = Injected<Inject> &
+  Injected<OnRequest> &
+  (Path extends z.ZodType ? { path: z.output<Path> } : object);
 
 // A key `Map` may not declare is typed as a message naming it, so the error
 // reads as the cause. `NoInfer` keeps the maps inferred from what they
@@ -61,17 +70,17 @@ export function assertOneMapPerKey(level: Injections, at: string, under = ''): v
     Object.hasOwn(level.injectOnRequest ?? {}, key),
   );
   if (inBoth) {
-    throw new Error(
+    throw failure(
       `${at}: \`${inBoth}\` is in both \`${under}inject\` and \`${under}injectOnRequest\`.`,
     );
   }
 }
 
 /**
- * The `params` of an endpoint (`Inner`) over its router's (`Outer`): one object schema, the
+ * The `path` of an endpoint (`Inner`) over its router's (`Outer`): one object schema, the
  * endpoint's own with the router's keys it does not declare.
  */
-export type MergedParams<Outer, Inner> =
+export type MergedPath<Outer, Inner> =
   Outer extends z.ZodObject<infer OuterShape>
     ? Inner extends undefined
       ? Outer
@@ -87,30 +96,30 @@ export type MergedParams<Outer, Inner> =
         : never
     : Inner;
 
-/** A `params` its router's can merge with, or the reason it cannot. */
-export type MergeableParams<Params, RouterParams> = RouterParams extends undefined
+/** A `path` its router's can merge with, or the reason it cannot. */
+export type MergeablePath<Path, RouterPath> = RouterPath extends undefined
   ? unknown
-  : NonNullable<Params> extends z.ZodObject
+  : NonNullable<Path> extends z.ZodObject
     ? unknown
-    : "`params` must be a plain z.object() to merge with its router's params";
+    : "`path` must be a plain z.object() to merge with its router's path";
 
 /**
- * `params` that merge with another level's are a plain object schema: only
+ * A `path` that merges with another level's is a plain object schema: only
  * one can take the other's keys. `why` ends the message, for an endpoint.
  */
-export function assertPlainParams(params: unknown, at: string, why = '', option = 'params'): void {
-  if (params !== undefined && !(params instanceof z.ZodObject)) {
-    throw new Error(`${at}: \`${option}\` must be a plain z.object()${why}.`);
+export function assertPlainPath(schema: unknown, at: string, why = '', option = 'path'): void {
+  if (schema !== undefined && !(schema instanceof z.ZodObject)) {
+    throw failure(`${at}: \`${option}\` must be a plain z.object()${why}.`);
   }
 }
 
 /**
- * The params of `inner` over those of `outer`: the inner schema, extended
+ * The path parameters of `inner` over those of `outer`: the inner schema, extended
  * with the outer keys it does not declare. What the inner schema says of the
  * whole object (strictness, a catchall, refinements) stays; what the outer
  * one says does not.
  */
-export function mergeParams(
+export function mergePath(
   outer: z.ZodObject | undefined,
   inner: z.ZodObject | undefined,
 ): z.ZodObject | undefined {
@@ -124,12 +133,12 @@ export function mergeParams(
 
 /** The context of `inner` over that of `outer`: a router's over its parent's, an endpoint's over its router's. */
 export function mergeContext(outer: RouterContext, inner: RouterContext): RouterContext {
-  return { ...mergeInjections(outer, inner), params: mergeParams(outer.params, inner.params) };
+  return { ...mergeInjections(outer, inner), path: mergePath(outer.path, inner.path) };
 }
 
 /** Whether a router gives its endpoints nothing. */
 export function isEmptyContext(context: RouterContext): boolean {
   return (
-    !context.params && Object.keys({ ...context.inject, ...context.injectOnRequest }).length === 0
+    !context.path && Object.keys({ ...context.inject, ...context.injectOnRequest }).length === 0
   );
 }

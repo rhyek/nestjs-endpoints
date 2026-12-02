@@ -1,9 +1,10 @@
-import { EndpointRouter } from 'nestjs-endpoints';
+import { router } from 'nestjs-endpoints';
 import { OrderLog, OrderModule, recording } from './order';
 
-// The top of a tree of three routers made with `child()`, and one made with `create()`
-// under them: each records what it does, to show the order it does it in.
-export default EndpointRouter.create({
+// The top of a tree of four routers, each made with the `subrouter()` of the one above it:
+// each records what it does, to show the order it does it in.
+export default router({
+  baseRoute: 'company',
   imports: [OrderModule],
   context: {
     inject: { log: OrderLog },

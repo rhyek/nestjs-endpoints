@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { NestFactory } from '@nestjs/core';
-import { setupCodegen, type z } from 'nestjs-endpoints';
+import { setupCodegen } from 'nestjs-endpoints';
+import type { z } from 'zod';
 import { toJsonSchema } from '../../../nestjs-endpoints/dist/zod-to-openapi.js';
 import { createApiClient } from '../generated/react-query-client';
 import type * as Types from '../generated/react-query-client/types';
@@ -13,9 +14,8 @@ import { profile } from '../src/endpoints/profile/update.endpoint';
 import { recipeInput, recipeParams } from '../src/endpoints/recipes/edit/$recipeId.endpoint';
 import { searchInput, searchQuery } from '../src/endpoints/search.endpoint';
 import {
-  appointmentCreated,
-  appointmentError,
   appointmentInput,
+  appointmentResult,
 } from '../src/endpoints/user/appointment/_endpoints/create/endpoint';
 
 type JsonSchema = Record<string, unknown>;
@@ -79,12 +79,31 @@ describe('generated types and schemas match the zod schemas', () => {
   });
 
   test('generated response types equal the zod output types', () => {
-    expectTypeOf<Types.UserAppointmentCreateResponses['201']>().toEqualTypeOf<
-      z.output<typeof appointmentCreated>
+    expectTypeOf<Types.UserAppointmentCreateResponses['200']>().toEqualTypeOf<
+      z.output<typeof appointmentResult>
     >();
-    expectTypeOf<Types.UserAppointmentCreateResponses['400']>().toEqualTypeOf<
-      z.output<typeof appointmentError>
-    >();
+    expectTypeOf<keyof Types.UserAppointmentCreateResponses>().toEqualTypeOf<'200'>();
+  });
+
+  test("a client's headers are the endpoint's, required as its schema says, and in schemas.headers", () => {
+    expectTypeOf<Types.TenantHeaders>().toEqualTypeOf<{ 'x-tenant': string; 'x-limit'?: number }>();
+    // Required on the call: the endpoint requires one of them.
+    expectTypeOf<Pick<Types.TenantOptions, 'headers'>>().toEqualTypeOf<{
+      headers: Types.TenantHeaders;
+    }>();
+    const api = createApiClient({ baseURL: 'http://localhost' });
+    expect(api.tenant.schemas.headers).toEqual({
+      type: 'object',
+      properties: {
+        'x-tenant': { type: 'string', minLength: 1, description: 'The tenant the request is for' },
+        'x-limit': {
+          type: 'integer',
+          minimum: -9007199254740991,
+          maximum: 9007199254740991,
+        },
+      },
+      required: ['x-tenant'],
+    });
   });
 
   test('schemas.input is the endpoint conversion', () => {
@@ -103,7 +122,7 @@ describe('generated types and schemas match the zod schemas', () => {
     expect(types).toMatch(/^export type ProfileAddress = /m);
     expect(types).not.toContain('ProfileAddressOutput');
     for (const name of ['ProfileUpdateInput', 'ProfileUpdateOutput']) {
-      const declaration = new RegExp(`^export type ${name} = \\{[\\s\\S]*?^\\};`, 'm').exec(
+      const declaration = new RegExp(`^export type ${name} = \\{[\\s\\S]*?^\\}$`, 'm').exec(
         types,
       )![0];
       expect(declaration).toMatch(/\bProfileAddress\b/);

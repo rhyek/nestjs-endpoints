@@ -5,11 +5,11 @@ import { Module } from '@nestjs/common';
 import { shown, stripExtension } from '../routing-files';
 import { findRootModule, nodeCannotRunTypeScript, runCommand } from './command';
 import { hashHeader } from './hash';
-import { generateAxiosClient, generateReactQueryClient } from './kubb/generate';
+import { generateClient, generateReactQueryClient } from './kubb/generate';
 
 vi.mock('./kubb/generate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./kubb/generate')>()),
-  generateAxiosClient: vi.fn(),
+  generateClient: vi.fn(),
   generateReactQueryClient: vi.fn(),
 }));
 
@@ -118,7 +118,7 @@ describe('runCommand', () => {
       fs.mkdirSync(stripExtension(outputFile), { recursive: true });
       fs.writeFileSync(outputFile, hashHeader(hash) + 'export {};\n');
     };
-    vi.mocked(generateAxiosClient).mockReset().mockImplementation(build);
+    vi.mocked(generateClient).mockReset().mockImplementation(build);
     vi.mocked(generateReactQueryClient).mockReset().mockImplementation(build);
     // Nothing the app logs reaches the terminal but through the command.
     for (const stream of [process.stdout, process.stderr]) {
@@ -144,8 +144,8 @@ describe('runCommand', () => {
       ],
       err: [],
     });
-    const [[axios]] = vi.mocked(generateAxiosClient).mock.calls;
-    expect(axios.descriptors.map((d) => d.path)).toEqual(['/ping']);
+    const [[axios]] = vi.mocked(generateClient).mock.calls;
+    expect(axios.descriptors.map((d) => d.url)).toEqual(['/ping']);
     expect(generateReactQueryClient).toHaveBeenCalledTimes(1);
     expect(written).toEqual([]);
   });
@@ -153,7 +153,7 @@ describe('runCommand', () => {
   test('writes them again when they are up to date', async () => {
     await cli('generate', 'app.module.ts');
     await cli('generate', 'app.module.ts');
-    expect(generateAxiosClient).toHaveBeenCalledTimes(2);
+    expect(generateClient).toHaveBeenCalledTimes(2);
   });
 
   const USAGE = expect.stringMatching(/^Usage: nestjs-endpoints generate <module file>/);
@@ -167,7 +167,7 @@ describe('runCommand', () => {
     const result = await cli('generate', 'empty-root.module.ts');
     expect(result.code).toBe(0);
     expect(result.err).toEqual([
-      `WARN [nestjs-endpoints] No endpoint files found in ${shown(path.join(fixtures, 'missing'))}.`,
+      `WARN [nestjs-endpoints] No endpoint files found in ${shown(path.join(fixtures, 'empty'))}.`,
     ]);
     expect(written).toEqual([]);
   });
@@ -228,7 +228,11 @@ describe('runCommand', () => {
 
     test('in an endpoint file, as NestJS builds the app', async () => {
       expect(await cli('generate', 'scan-fails.module.ts')).toEqual(
-        failedInTheApp('boom in bad.endpoint', 'boom in bad.endpoint', 'throws/bad.endpoint.ts'),
+        failedInTheApp(
+          'boom in bad.endpoint',
+          'boom in bad.endpoint',
+          'scan-fails/bad.endpoint.ts',
+        ),
       );
       // NestJS logs it too, with its stack, unless it is kept from the terminal.
       expect(written).toEqual([]);
@@ -248,7 +252,7 @@ describe('runCommand', () => {
       // One line, with no stack: the library threw it, for what the app declares.
       expect(err).toHaveLength(1);
       expect(err[0]).toMatch(
-        /^nestjs-endpoints: EndpointRouter\.create\(\) in .*expects-unmet\.module\.ts: `expects` names `db`, which .*expects-unmet\.module\.ts, the router that lists it in `routers`, does not give its endpoints\. Add `db` to the `context` of that router\.$/,
+        /^nestjs-endpoints: router\(\) in .*expects-unmet\/shared\/router\.ts: `expects` names `db`, which .*expects-unmet\/app\/router\.ts, the router that lists it in `externalRouters`, does not give its endpoints\. Add `db` to the `context` of that router\.$/,
       );
     });
 
@@ -277,7 +281,7 @@ describe('runCommand', () => {
     ])('of a build, failed by %s', async (_, frame) => {
       const failure = new Error('a plugin failed');
       failure.stack = `Error: a plugin failed\n    at ${frame(fixtures)}`;
-      vi.mocked(generateAxiosClient).mockRejectedValue(failure);
+      vi.mocked(generateClient).mockRejectedValue(failure);
       expect(await cli('generate', 'app.module.ts')).toEqual(
         failed(
           `failed to generate the axios client "${path.join(out, 'client.ts')}": a plugin failed`,
@@ -302,7 +306,7 @@ describe('runCommand', () => {
   ])('prints the stack of an error the app threw %s', async (_, frame) => {
     const failure = new Error('the app failed');
     failure.stack = `Error: the app failed\n    at ${frame}\n    at run (node:internal/x:1:1)`;
-    vi.mocked(generateAxiosClient).mockRejectedValue(failure);
+    vi.mocked(generateClient).mockRejectedValue(failure);
     expect(await cli('generate', 'app.module.ts')).toEqual({
       code: 1,
       out: [],

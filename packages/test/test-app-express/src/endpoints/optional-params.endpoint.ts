@@ -1,4 +1,5 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
+import router from './router';
 
 /**
  * All search params are optional, so the generated client method's request
@@ -7,7 +8,7 @@ import { endpoint, z } from 'nestjs-endpoints';
  * (omitted) trailing config — see `bindClient` / `bindHook` in the codegen
  * runtime.
  */
-export default endpoint.query({
+export default router.query({
   query: z.object({
     q: z.string().optional(),
   }),

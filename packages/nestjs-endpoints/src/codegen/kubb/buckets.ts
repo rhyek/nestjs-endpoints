@@ -3,13 +3,16 @@
  * namespaced client shape — operation collection (by `namespaceChain`, under
  * the names the generated code gives them), bucket-tree assembly with
  * collision detection, and serialization to an object literal. Consumed by
- * the axios and react-query wrapper builders in `./kubb`, which supply the
+ * the client and react-query wrapper builders in `./kubb`, which supply the
  * per-operation access expressions.
  */
 
 import { casing } from '@kubb/kit';
 import { resolverReactQuery } from '@kubb/plugin-react-query';
-import type { EndpointDescriptor, HttpMethod } from '../../descriptors';
+import type { EndpointDescriptor } from '../../descriptors';
+import type { EndpointKind } from '../../endpoint-fn';
+import type { JsonSchema } from '../../zod-to-openapi';
+import { type OpenApiDocument, operationOf } from '../document';
 
 /**
  * The operation's request function on the generated flat module
@@ -21,7 +24,7 @@ export function operationSourceName(operationId: string): string {
 }
 
 /** The operation's React Query hook, as Kubb names it (`useAuthLogin`). */
-function hookName(operationId: string): string {
+export function hookName(operationId: string): string {
   const name = operationSourceName(operationId);
   return 'use' + name.charAt(0).toUpperCase() + name.slice(1);
 }
@@ -85,12 +88,12 @@ export function stripNamespaceFromFlatName(flatName: string, namespaceChain: str
  * Each operation is emitted in one of two forms inside its namespace bucket on
  * the wrapper's client object:
  *
- * - `plain` — camelCase axios method (e.g. `signOut`) bound to the client's
- *   axios instance via `bindClient`.
+ * - `plain` — camelCase request function (e.g. `signOut`) bound to the
+ *   instance's Kubb client via `bindClient`.
  * - `hook`  — `use` + PascalCase React Query hook (e.g. `useSignOut`) wrapped
  *   via `bindHook`, which reads its client from React context.
  *
- * The axios-only wrapper emits only the `plain` form. A plain and a hook
+ * The axios and fetch wrappers emit only the `plain` form. A plain and a hook
  * variant always land on different bucket keys (hook keys start with `use`), so
  * a single key never holds both.
  */
@@ -98,14 +101,19 @@ type Shape = 'plain' | 'hook';
 
 /**
  * What the wrapper needs to know about an operation's generated function to
- * bind it: the HTTP method, and whether the operation carries request data
- * (path or query parameters, or a body), which decides whether a query hook
- * takes a leading request argument.
+ * bind it: its kind, whose client its calls go through, and whether the
+ * operation carries request data (path or query parameters, or a body), which
+ * decides whether a query hook takes a leading request argument.
  */
 export type OperationTarget = {
   operationId: string;
-  method: HttpMethod;
+  kind: EndpointKind;
   hasRequest: boolean;
+  /**
+   * The lines of the operation's doc comment, as Kubb writes it on its request function and its
+   * hook: its route, its description and its summary.
+   */
+  comment: string[];
 };
 
 type NamespacedOp = OperationTarget & {
@@ -135,29 +143,60 @@ function emptyBucket(): BucketNode {
   return { methods: new Map(), buckets: new Map() };
 }
 
+/** Where a parameter of the operation is one of its request's: its path, query, headers or cookies. */
+const requestLocations = new Set(['path', 'query', 'header', 'cookie']);
+
 /**
- * Whether Kubb gives the operation's generated functions a request argument:
- * any path parameter, any search parameter, or a body. A `query` object
- * without properties has no search parameters.
+ * Whether Kubb gives the operation's generated functions a request argument, as its React Query
+ * plugin decides it from the operation of the client's document: any parameter of its path,
+ * query, headers or cookies, or a body with a schema.
  */
-function hasRequestData(d: EndpointDescriptor): boolean {
-  return d.pathParams.length > 0 || (d.query?.parameters.length ?? 0) > 0 || d.input !== undefined;
+function hasRequestData(operation: JsonSchema): boolean {
+  const parameters = (operation.parameters ?? []) as { in?: string }[];
+  const content = (operation.requestBody as { content?: Record<string, JsonSchema> } | undefined)
+    ?.content;
+  return (
+    parameters.some((p) => requestLocations.has(String(p.in))) ||
+    Object.values(content ?? {}).some((media) => media.schema !== undefined)
+  );
+}
+
+/** The lines of the doc comment of `operation`, the operation of `descriptor`. */
+function commentOf(descriptor: EndpointDescriptor, operation: JsonSchema): string[] {
+  // Each line as Kubb writes it on the request function, `*/` as `* /` so it ends no comment,
+  // and a line after the first that starts with `@` escaped, to read as text and not as a tag.
+  const lines = (tag: string, text: unknown) =>
+    typeof text === 'string' && text
+      ? `${tag} ${text}`
+          .split(/\r?\n/)
+          .map((line) => line.trim().replace(/\*\//g, '* /'))
+          .filter(Boolean)
+          .map((line, i) => (i > 0 ? line.replace(/^@/, '\\@') : line))
+      : [];
+  return [
+    `\`${descriptor.method.toUpperCase()} ${descriptor.url}\``,
+    ...lines('@description', operation.description),
+    ...lines('@summary', operation.summary),
+  ];
 }
 
 function collectOperations(
   descriptors: readonly EndpointDescriptor[],
+  document: OpenApiDocument,
   shape: Shape,
 ): NamespacedOp[] {
   return descriptors.map((d) => {
     const sourceName =
       shape === 'hook' ? hookName(d.operationId) : operationSourceName(d.operationId);
+    const operation = operationOf(document, d);
     return {
       namespaceChain: d.namespaceChain,
       sourceName,
       propertyName: stripNamespaceFromFlatName(sourceName, d.namespaceChain),
       operationId: d.operationId,
-      method: d.method,
-      hasRequest: hasRequestData(d),
+      kind: d.kind,
+      hasRequest: hasRequestData(operation),
+      comment: commentOf(d, operation),
     };
   });
 }
@@ -183,7 +222,7 @@ function placeOp(
         throw new Error(
           `Namespace bucket "${segment}" collides with an operation of ` +
             `the same name at the same level. Rename the operation, the ` +
-            `router namespace, or the exporting endpoint's path.`,
+            `router namespace, or the exporting endpoint's URL.`,
         );
       }
       next = emptyBucket();
@@ -191,7 +230,7 @@ function placeOp(
     }
     bucket = next;
   }
-  const { propertyName, sourceName, operationId, method, hasRequest } = op;
+  const { propertyName, sourceName, operationId, kind, hasRequest, comment } = op;
   if (isRoot && reservedRootNames.has(propertyName)) {
     throw new Error(
       `Operation "${sourceName}" collides with a reserved client-object ` +
@@ -218,8 +257,9 @@ function placeOp(
     sourceName,
     variant,
     operationId,
-    method,
+    kind,
     hasRequest,
+    comment,
   });
 }
 
@@ -268,6 +308,12 @@ function serializeBucket(
     const access = entry.variant === 'hook' ? hookAccess : plainAccess;
     const expression = access?.(entry.sourceName, entry);
     if (expression !== undefined) {
+      // The method's own, which its hover shows: the value's type carries no comment of its own.
+      lines.push(
+        `${inner}/**`,
+        ...entry.comment.map((line) => `${inner} * ${line}`),
+        `${inner} */`,
+      );
       lines.push(`${inner}${safeKey(name)}: ${expression},`);
     }
   }
@@ -301,21 +347,26 @@ function serializeBucket(
   return lines.join('\n');
 }
 
-/** Reserved at the root of the namespaced client object. */
-const ROOT_RESERVED: ReadonlySet<string> = new Set(['axios']);
+/**
+ * Reserved at the root of the namespaced client object, on every client alike: Kubb's
+ * `interceptors`, and the axios client's `axios`.
+ */
+const ROOT_RESERVED: ReadonlySet<string> = new Set(['axios', 'interceptors']);
 
 /**
  * Serialize the descriptors into the nested, namespaced client object
- * literal — the single orchestration shared by the axios and react-query
- * wrapper builders. `plainAccess` maps an operation's flat (axios) source name
+ * literal — the single orchestration shared by the client and react-query
+ * wrapper builders. `plainAccess` maps an operation's flat source name
  * to the expression placed in the object; `hookAccess` does the same for the
- * paired React Query hook (pass `null` for an axios-only client). Both also get
+ * paired React Query hook (pass `null` for an axios or fetch client). Both also get
  * the operation's {@link OperationTarget}. `tagDescriptions` maps a namespace
  * chain joined with `/` to the description written above its bucket.
- * `rootExtras` are extra root-level entries (e.g. the `.axios` passthrough).
+ * `rootExtras` are extra root-level entries (`interceptors`, and the axios client's `axios`).
  */
 export function buildClientObjectExpression(params: {
   descriptors: readonly EndpointDescriptor[];
+  /** The client's own document, which has each descriptor's operation. */
+  document: OpenApiDocument;
   tagDescriptions: ReadonlyMap<string, string>;
   plainAccess: Access;
   hookAccess: Access | null;
@@ -324,14 +375,15 @@ export function buildClientObjectExpression(params: {
 }): string {
   const {
     descriptors,
+    document,
     tagDescriptions,
     plainAccess,
     hookAccess,
     rootExtras,
     indent = '    ',
   } = params;
-  const plainOps = collectOperations(descriptors, 'plain');
-  const hookOps = hookAccess ? collectOperations(descriptors, 'hook') : [];
+  const plainOps = collectOperations(descriptors, document, 'plain');
+  const hookOps = hookAccess ? collectOperations(descriptors, document, 'hook') : [];
   const root = buildBucketRoot(plainOps, hookOps, ROOT_RESERVED);
   return serializeBucket(root, indent, plainAccess, hookAccess, [], tagDescriptions, rootExtras);
 }

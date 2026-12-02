@@ -1,3 +1,3 @@
-import { endpoint } from '../../../../src/endpoint-fn';
+import router from './router';
 
-export default endpoint.query({ handler: () => 'a' });
+export default router.query({ handler: () => 'a' });

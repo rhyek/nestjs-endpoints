@@ -1,3 +1,3 @@
 import router from './router';
 
-export default router.endpoint.query({ handler: () => 'skipped' });
+export default router.query({ handler: () => 'skipped' });

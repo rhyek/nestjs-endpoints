@@ -2,7 +2,7 @@ import { INestApplication, VersioningType } from '@nestjs/common';
 import { NestjsEndpoints } from 'nestjs-endpoints';
 import request from 'supertest';
 import lanesRouter from '../src/lanes/router';
-import { ran } from '../src/ran.middleware';
+import rootedRouter from '../src/rooted/router';
 import { appWith, namesFirst } from './app-with';
 
 /** A request: what it is for, its method and URL, its status and the middleware that ran. */
@@ -15,58 +15,57 @@ type Sent = [
 ];
 
 // `lanes/` is a tree of routers whose middleware each add their name to the `x-ran` header:
-// `lanes`, its children `$id` and `extra`, and `plain`, made with `create()`, with its child
-// `kid`.
+// `lanes`, its subrouters `$id`, `extra` and `plain`, which has no endpoint of its own, and
+// `kid`, a subrouter of `plain`.
 const requests: Sent[] = [
   ["a router's own endpoint", 'post', '/lanes/list', 200, 'lanes'],
-  ['an endpoint its router lists by hand', 'post', '/lanes/listed', 200, 'lanes'],
   ['a GET endpoint', 'get', '/lanes/count', 200, 'lanes'],
   ['HEAD on a GET endpoint', 'head', '/lanes/count', 200, 'lanes'],
   ['a route its router leaves out, given with a slash', 'post', '/lanes/open', 200, undefined],
-  ["an endpoint at a child router's own base path", 'post', '/lanes/abc', 200, 'lanes,id'],
-  ["a child router's endpoint", 'post', '/lanes/abc/view', 200, 'lanes,id'],
+  ["an endpoint at a subrouter's own base path", 'post', '/lanes/abc', 200, 'lanes,id'],
+  ["a subrouter's endpoint", 'post', '/lanes/abc/view', 200, 'lanes,id'],
   // A name beside `$id` is not an id: the URLs under it are the name's side. No endpoint
   // answers these, and `$id`'s middleware does not run for them.
   [
-    "a child router's endpoint, for a value named as an endpoint beside it",
+    "a subrouter's endpoint, for a value named as an endpoint beside it",
     'post',
     '/lanes/list/view',
     404,
     'lanes',
   ],
   [
-    "a child router's endpoint, for a value named as a router beside it",
+    "a subrouter's endpoint, for a value named as a router beside it",
     'post',
     '/lanes/extra/view',
     404,
     'lanes,extra',
   ],
   [
-    "a child router's own base path, for a value named as a router beside it",
+    "a subrouter's own base path, for a value named as a router beside it",
     'post',
     '/lanes/extra',
     404,
     'lanes,extra',
   ],
   [
-    "a child router's endpoint, for a value named as a router made with create() beside it",
+    "a subrouter's endpoint, for a value named as a router with no endpoint of its own beside it",
     'post',
     '/lanes/plain/view',
     404,
     'lanes,plain',
   ],
   [
-    "a child router's route that a router beside it has too, with a name for its parameter",
+    "a subrouter's route that a router beside it has too, with a name for its parameter",
     'post',
     '/lanes/abc/list',
     200,
     'lanes,id',
   ],
-  ['a route a child router leaves out', 'post', '/lanes/abc/secret', 200, 'lanes'],
-  ['a route of a child that its parent leaves out', 'post', '/lanes/abc/inner/skip', 200, 'id'],
-  ['a second child, in a folder with a name', 'post', '/lanes/extra/list', 200, 'lanes,extra'],
+  ['a route a subrouter leaves out', 'post', '/lanes/abc/secret', 200, 'lanes'],
+  ['a route of a subrouter that its parent leaves out', 'post', '/lanes/abc/inner/skip', 200, 'id'],
+  ['a second subrouter, in a folder with a name', 'post', '/lanes/extra/list', 200, 'lanes,extra'],
   [
-    'a child of a router made with create()',
+    'a subrouter of a router with no endpoint of its own',
     'post',
     '/lanes/plain/kid/list',
     200,
@@ -246,9 +245,7 @@ describe('the same, in an app that reads versions from a header', () => {
 describe("an app's root router, whose base path is the root, in an app with versions in its URLs", () => {
   let app: INestApplication;
   beforeAll(async () => {
-    const root = NestjsEndpoints.forRoot({
-      router: { rootDirectory: '../src/rooted', middleware: [ran('root')] },
-    });
+    const root = NestjsEndpoints.forRoot({ router: rootedRouter });
     ({ app } = await appWith([root], {
       configure: (nest) =>
         nest.enableVersioning({

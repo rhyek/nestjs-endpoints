@@ -13,7 +13,7 @@ class EndpointGuard implements CanActivate {
 }
 
 // A guard of its own: the handler's, after those of its routers.
-export default router.endpoint.query({
+export default router.query({
   decorators: [UseGuards(EndpointGuard)],
   handler() {
     this.log.entries.push('guarded handler');

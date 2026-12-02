@@ -1,5 +1,6 @@
 import type { Provider, Type } from '@nestjs/common';
 import { DiscoveryService, ModulesContainer } from '@nestjs/core';
+import { failure } from './failure';
 import { sharedState } from './shared-state';
 
 /** The lifecycle hooks a class declares, and what names it in an error. */
@@ -35,8 +36,8 @@ export function assertHooksAreCalled(modules: ModulesContainer, only?: Type): vo
     // What NestJS itself asks before it calls a hook.
     if (declared && !wrapper.isDependencyTreeStatic()) {
       const hooks = new Intl.ListFormat('en').format(declared.hooks);
-      throw new Error(
-        `nestjs-endpoints: ${declared.by} declares ${hooks}, but NestJS makes it for each ` +
+      throw failure(
+        `${declared.by} declares ${hooks}, but NestJS makes it for each ` +
           'request, and calls lifecycle hooks only on what it makes once. It is made for ' +
           'each request because it, or a guard, interceptor, pipe or filter that applies ' +
           'to it, depends on a request-scoped provider. Do what the hooks do in a ' +

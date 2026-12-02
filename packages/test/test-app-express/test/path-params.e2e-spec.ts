@@ -4,7 +4,7 @@ import { RecipesRepository } from '../src/endpoints/recipes/repository.service';
 import { appWith } from './app-with';
 
 // Covers the file-based routing convention `$param` → `:param` (TanStack-style)
-// and the `params` Zod-schema option.
+// and the `path` Zod-schema option.
 //
 // Routes exercised:
 // - PATCH  /recipes/edit/:recipeId            (folder leaf $recipeId)

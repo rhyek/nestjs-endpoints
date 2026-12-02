@@ -1,22 +1,25 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Module } from '@nestjs/common';
 import { ApplicationConfig, ModulesContainer, NestFactory } from '@nestjs/core';
 import { z } from 'zod';
-import { endpoint } from '../endpoint-fn';
+import { router } from '../endpoint-router';
 import { stripExtension } from '../routing-files';
 import { ClientOptions, generateClients } from './clients';
 import { hashHeader } from './hash';
-import { generateAxiosClient } from './kubb/generate';
+import { generateClient } from './kubb/generate';
 
 vi.mock('./kubb/generate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./kubb/generate')>()),
-  generateAxiosClient: vi.fn(),
+  generateClient: vi.fn(),
 }));
 
-const generate = vi.mocked(generateAxiosClient);
+const generate = vi.mocked(generateClient);
+
+// Builds the spec's endpoints, each set up as it is built: the router itself is never loaded.
+const root = router();
 
 let dir: string;
 let app: { modules: ModulesContainer; config: ApplicationConfig };
@@ -25,7 +28,7 @@ let close: () => Promise<void>;
 beforeEach(async () => {
   dir = await mkdtemp(path.join(os.tmpdir(), 'nestjs-endpoints-clients-'));
   @Module({
-    controllers: [endpoint.query({ path: '/greet', output: z.string(), handler: () => 'hi' })],
+    controllers: [root.query({ route: '/greet', output: z.string(), handler: () => 'hi' })],
   })
   class AppModule {}
   const context = await NestFactory.createApplicationContext(AppModule, { logger: false });
@@ -134,9 +137,17 @@ test.each([
 });
 
 test('refuses a client of a type there is none of, naming its caller', async () => {
-  const client = { type: 'fetch', outputFile: path.join(dir, 'a.ts') };
+  const client = { type: 'ky', outputFile: path.join(dir, 'a.ts') };
   await expect(run([client as unknown as ClientOptions])).rejects.toThrow(
-    `the caller: the client "${client.outputFile}" has the type 'fetch'; a client's type is "axios" or "react-query".`,
+    `the caller: the client "${client.outputFile}" has the type 'ky'; a client's type is "axios", "fetch" or "react-query".`,
+  );
+});
+
+test('generates a fetch client through its transport', async () => {
+  const client: ClientOptions = { type: 'fetch', outputFile: path.join(dir, 'a.ts') };
+  await run([client]);
+  expect(generate).toHaveBeenCalledWith(
+    expect.objectContaining({ transport: 'fetch', outputFile: client.outputFile }),
   );
 });
 
@@ -159,9 +170,9 @@ test('forced, removes nothing of a client before its build', async () => {
 // Kubb's build throws one AggregateError for every plugin that failed, whose own message only
 // counts them.
 describe('a build that fails', () => {
+  // A build that fails writes nothing.
   const failing = (...messages: string[]) => {
-    generate.mockImplementation(async ({ outputFile, hash }) => {
-      await writeFile(outputFile, hashHeader(hash) + 'export {};\n');
+    generate.mockImplementation(async () => {
       throw new AggregateError(
         messages.map((message) => new Error(message)),
         `Build failed with ${messages.length} error(s)`,
@@ -171,10 +182,14 @@ describe('a build that fails', () => {
   const prefix = () =>
     `the caller: failed to generate the axios client "${path.join(dir, 'a.ts')}": `;
 
-  test('removes the wrapper it wrote, so the next run builds it again', async () => {
+  test('leaves the client an earlier build wrote as it was, and the next run builds it again', async () => {
+    const earlier = hashHeader('earlier') + 'export {};\n';
+    await writeFile(path.join(dir, 'a.ts'), earlier);
     failing('a plugin failed');
     await expect(run([axios('a.ts')])).rejects.toThrow(prefix());
-    expect(existsSync(path.join(dir, 'a.ts'))).toBe(false);
+    expect(readFileSync(path.join(dir, 'a.ts'), 'utf8')).toBe(earlier);
+    await expect(run([axios('a.ts')])).rejects.toThrow(prefix());
+    expect(generate).toHaveBeenCalledTimes(2);
   });
 
   test("names each plugin's own error", async () => {

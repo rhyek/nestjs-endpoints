@@ -1,10 +1,10 @@
-import { z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import router from './router';
 
 // An endpoint with properties, methods and a lifecycle hook, as a controller
 // has. Its handler is written as a method, so `this` has them, and what its
 // router injects.
-export default router.endpoint.mutation({
+export default router.mutation({
   input: z.object({ name: z.string() }),
   output: z.object({
     name: z.string(),

@@ -1,7 +1,7 @@
 // Deliberately first: the nested router's module is evaluated here, before
 // the app module and outside any router, as it is when a spec imports
 // something of a nested router before the app.
-import '../src/shop/category/router.module';
+import '../src/shop/category/router';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { appWith } from './app-with';

@@ -1,35 +1,29 @@
+import path from 'node:path';
 import { DynamicModule, Module } from '@nestjs/common';
-import type { z } from 'zod';
-import { topLevelProviders } from './app-root';
+import { rootProviders } from './app-root';
 import type { ClientsOption } from './codegen/clients';
-import { createLazily, EndpointRouter, EndpointRouterOptions, asRouter } from './endpoint-router';
+import { sourceDirectoryOf } from './compiled-source';
+import { type EndpointRouter, foundNothing } from './endpoint-router';
+import { failure } from './failure';
 import { getCallsiteFile } from './helpers';
 import { hooksAreCalled } from './hook-scopes';
-import type { InjectOnRequestMap, InjectProvidersMap } from './injections';
-import type { MethodsMap } from './instance-members';
+import { LazyPromise } from './lazy-promise';
+import { logger } from './logger';
+import { ANOTHER_VERSION, handleOf, isRouter, isRouterOfAnotherVersion } from './router-handle';
+import { shown, shownSource } from './routing-files';
+import { unservedEndpointsWarning } from './unserved-endpoints';
 
-export interface NestjsEndpointsOptions<
-  RouterInject extends InjectProvidersMap = undefined,
-  RouterInjectOnRequest extends InjectOnRequestMap = undefined,
-  RouterParams extends z.ZodObject | undefined = undefined,
-  Inject extends InjectProvidersMap = undefined,
-  Properties = object,
-  // As `forRoot()` has them when the router declares none.
-  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-  Methods = {},
-> {
+export interface NestjsEndpointsOptions {
   /**
-   * The app's root router: what `EndpointRouter.create()` takes. Its
-   * `rootDirectory` is relative to the file that calls `forRoot()`.
+   * The app's root router: a router made with `router()`, imported from its file.
+   *
+   * ```ts
+   * import router from './endpoints/router.js';
+   *
+   * NestjsEndpoints.forRoot({ router });
+   * ```
    */
-  router?: EndpointRouterOptions<
-    RouterInject,
-    RouterInjectOnRequest,
-    RouterParams,
-    Inject,
-    Properties,
-    Methods
-  >;
+  router?: EndpointRouter<any, any, any>;
   /**
    * Watches the app's endpoint folders, so that `node --watch` restarts the
    * app when an endpoint file is added or removed. `nest start --watch` does
@@ -39,58 +33,93 @@ export interface NestjsEndpointsOptions<
   /**
    * The clients generated from the app's endpoints: a list, or a function
    * that returns one. `nestjs-endpoints generate` writes them, and so does
-   * the app as it starts, unless `generateClientsOnStart` is off.
+   * the app once it listens, unless `generateClientsOnStart` is off.
    */
   clients?: ClientsOption;
   /**
-   * Whether the app writes its `clients` as it starts, each when what it is
-   * generated from changed. Defaults to on when `NODE_ENV` is `development`
+   * Whether the app writes its `clients` once it listens, each when what it
+   * is generated from changed. Defaults to on when `NODE_ENV` is `development`
    * or unset. `clients` given as a function is not called when it is off.
    */
   generateClientsOnStart?: boolean;
+  /**
+   * Whether the app warns, as it starts, of each endpoint file in the folder of the file that
+   * calls `forRoot` (and below) that no router of the app serves: one outside its router's
+   * folder, or one of a router the app doesn't have. Defaults to on when `NODE_ENV` is
+   * `development` or unset, as `generateClientsOnStart` does: otherwise the app doesn't look.
+   */
+  warnOfUnservedEndpoints?: boolean;
 }
 
 /**
  * Sets nestjs-endpoints up for an app, once, in its root module.
  */
 export class NestjsEndpoints {
-  static forRoot<
-    RouterInject extends InjectProvidersMap = undefined,
-    RouterInjectOnRequest extends InjectOnRequestMap = undefined,
-    RouterParams extends z.ZodObject | undefined = undefined,
-    Inject extends InjectProvidersMap = undefined,
-    Properties extends object = object,
-    // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-    Methods extends MethodsMap = {},
-  >(
-    options: NestjsEndpointsOptions<
-      RouterInject,
-      RouterInjectOnRequest,
-      RouterParams,
-      Inject,
-      Properties,
-      Methods
-    > = {},
-  ): EndpointRouter<RouterInject, RouterInjectOnRequest, RouterParams> {
-    const callsiteFile = getCallsiteFile();
+  /**
+   * The module that sets the app up: its root router, its clients, and whether it watches its
+   * endpoint folders.
+   */
+  static forRoot(options: NestjsEndpointsOptions = {}): Promise<DynamicModule> {
+    // The app's module: the folder of endpoint files it looks through for one no router serves.
+    const appFile = getCallsiteFile();
+    const { router } = options;
+    if (router !== undefined) {
+      if (isRouterOfAnotherVersion(router)) {
+        throw failure(`NestjsEndpoints.forRoot({ router }) is given ${ANOTHER_VERSION}`);
+      }
+      if (!isRouter(router)) {
+        throw failure(
+          'NestjsEndpoints.forRoot({ router }) takes a router made with ' +
+            'router(), imported from its file.',
+        );
+      }
+      const { file, parent } = handleOf(router);
+      if (parent) {
+        throw failure(
+          `NestjsEndpoints.forRoot() is given the router of ` +
+            `${shownSource(file)}, which is a subrouter of ${shownSource(parent)}: forRoot ` +
+            'takes the top of a tree, made with router().',
+        );
+      }
+    }
     const root = {
       watch: options.watch ?? false,
       clients: options.clients,
-      // `nest start` sets no NODE_ENV; Jest and Vitest set `test`, and a deployment most often
-      // `production`: neither rewrites a client that is checked in.
-      generateClientsOnStart:
-        options.generateClientsOnStart ?? (process.env.NODE_ENV ?? 'development') === 'development',
+      generateClientsOnStart: options.generateClientsOnStart ?? inDevelopment(),
     };
-    if (options.router) {
-      return createLazily(callsiteFile, options.router, root);
-    }
-    // An app that describes no root router: a module that only carries the root options.
     class RootModule {}
     Module({})(RootModule);
-    const module: DynamicModule = {
-      module: RootModule,
-      providers: [...topLevelProviders(root), hooksAreCalled],
-    };
-    return asRouter(Promise.resolve(module), { file: callsiteFile, context: {} });
+    // Loaded as NestJS awaits it, after the app's import graph, as the router itself is.
+    return new LazyPromise(async () => {
+      const imports = router ? [await router] : [];
+      // The app's root is where a new project's first endpoint file goes: a folder with nothing
+      // in it, or misnamed files, would otherwise be an app that starts and answers 404.
+      if (router && foundNothing(imports[0]!)) {
+        const { file } = handleOf(router);
+        logger.warn(
+          `No endpoint files found in ${shown(sourceDirectoryOf(path.dirname(file), file))}.`,
+        );
+      }
+      return {
+        module: RootModule,
+        imports,
+        providers: [
+          ...rootProviders(root),
+          hooksAreCalled,
+          ...((options.warnOfUnservedEndpoints ?? inDevelopment())
+            ? [unservedEndpointsWarning(appFile)]
+            : []),
+        ],
+      };
+    });
   }
+}
+
+/**
+ * Whether the app runs in development, where it does what helps while one writes it, and a
+ * deployment does none of it: `nest start` sets no `NODE_ENV`; Jest and Vitest set `test`, and a
+ * deployment most often `production`.
+ */
+function inDevelopment(): boolean {
+  return (process.env.NODE_ENV ?? 'development') === 'development';
 }

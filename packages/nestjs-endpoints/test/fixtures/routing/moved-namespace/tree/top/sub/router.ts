@@ -1,3 +1,3 @@
 import top from '../router';
 
-export default top.child();
+export default top.subrouter();

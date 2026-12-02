@@ -1,7 +1,9 @@
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Logger } from '@nestjs/common';
 import { closeRoutingFileWatchers, watchRoutingFiles } from './watch';
 
@@ -19,11 +21,10 @@ function touch(rel: string) {
 const cacheDir = () => path.join(project, 'node_modules/.cache/nestjs-endpoints');
 const cacheFiles = () => (fs.existsSync(cacheDir()) ? fs.readdirSync(cacheDir()) : []);
 const cacheFile = () => path.join(cacheDir(), cacheFiles()[0]);
-/** The routing files the cache file lists, relative to `src`. */
+/** The routing files the cache file lists, relative to `src`: a comment line for each, after two. */
 const listed = async (): Promise<string[]> => {
-  const source = fs.readFileSync(cacheFile(), 'utf8');
-  const files = JSON.parse(source.slice(source.indexOf('['), source.lastIndexOf(']') + 1));
-  return files.map((file: string) => path.relative(src, file));
+  const lines = fs.readFileSync(cacheFile(), 'utf8').split('\n').slice(2, -1);
+  return lines.map((line) => path.relative(src, line.replace(/^\/\/ /, '')));
 };
 
 // The interval is longer than the watcher's debounce: a probe written more often than that
@@ -37,7 +38,7 @@ beforeEach(() => {
   near = path.join(src, 'app.module.ts');
   fs.mkdirSync(path.join(project, 'node_modules'));
   touch('endpoints/a.endpoint.ts');
-  touch('endpoints/shop/router.module.ts');
+  touch('endpoints/shop/router.ts');
   warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
 });
 
@@ -47,13 +48,13 @@ afterEach(() => {
   fs.chmodSync(path.join(project, 'node_modules'), 0o755);
 });
 
-const watch = () => watchRoutingFiles({ directories: [path.join(src, 'endpoints')], near });
+const watch = () => watchRoutingFiles({ directory: path.join(src, 'endpoints'), near });
 
 test('writes a file under node_modules/.cache that lists the routing files', async () => {
   await watch();
   expect(cacheFiles()).toHaveLength(1);
   expect(cacheFile()).toMatch(/\.mjs$/);
-  expect(await listed()).toEqual(['endpoints/a.endpoint.ts', 'endpoints/shop/router.module.ts']);
+  expect(await listed()).toEqual(['endpoints/a.endpoint.ts', 'endpoints/shop/router.ts']);
   expect(warn).not.toHaveBeenCalled();
 });
 
@@ -101,7 +102,7 @@ describe('while the app runs', () => {
           'endpoints/a.endpoint.ts',
           'endpoints/b.endpoint.ts',
           'endpoints/blog/c.endpoint.ts',
-          'endpoints/shop/router.module.ts',
+          'endpoints/shop/router.ts',
         ]),
       WAIT,
     );
@@ -114,10 +115,7 @@ describe('while the app runs', () => {
     );
     await vi.waitFor(
       async () =>
-        expect(await listed()).toEqual([
-          'endpoints/shop/router.module.ts',
-          'endpoints/z.endpoint.ts',
-        ]),
+        expect(await listed()).toEqual(['endpoints/shop/router.ts', 'endpoints/z.endpoint.ts']),
       WAIT,
     );
     fs.rmSync(path.join(src, 'endpoints/shop'), { recursive: true });
@@ -140,6 +138,15 @@ describe('while the app runs', () => {
     }, WAIT);
   });
 
+  test('rewrites it in place: it stays the file `node --watch` watches', async () => {
+    const before = fs.statSync(cacheFile()).ino;
+    touch('endpoints/b.endpoint.ts');
+    await vi.waitFor(async () => expect(await listed()).toContain('endpoints/b.endpoint.ts'), WAIT);
+    // Not another file renamed over it, which Node on Linux stops watching before 26.11.
+    expect(fs.statSync(cacheFile()).ino).toBe(before);
+    expect(cacheFiles()).toHaveLength(1);
+  });
+
   test('leaves it alone when another file changes', async () => {
     const before = fs.statSync(cacheFile()).mtimeMs;
     touch('endpoints/shop/shop.service.ts');
@@ -156,7 +163,7 @@ describe('while the app runs', () => {
 
 test('learns of an endpoint file in a folder that was not there when the app started', async () => {
   const later = path.join(src, 'later/on');
-  await watchRoutingFiles({ directories: [later], near });
+  await watchRoutingFiles({ directory: later, near });
   expect(await listed()).toEqual([]);
 
   await vi.waitFor(async () => {
@@ -174,7 +181,7 @@ test('learns of an endpoint file in a folder that was not there when the app sta
 
 test('two routers created in one file each have a file of their own, written once', async () => {
   touch('admin/b.endpoint.ts');
-  const admin = () => watchRoutingFiles({ directories: [path.join(src, 'admin')], near });
+  const admin = () => watchRoutingFiles({ directory: path.join(src, 'admin'), near });
   // As an app starts them: at once.
   await Promise.all([watch(), admin()]);
   expect(cacheFiles()).toHaveLength(2);
@@ -194,8 +201,33 @@ test('two routers created in one file each have a file of their own, written onc
   expect(mtimes()).toEqual(before);
 });
 
+test.each([0.25, 0.5, 0.75])(
+  'starts on a file cut short as it was written, at %s of its length, as `node --watch` may restart the app then',
+  async (share) => {
+    await watch();
+    const whole = fs.readFileSync(cacheFile(), 'utf8');
+    closeRoutingFileWatchers();
+    // The same app in another folder, whose file is cut short where a write had got to: a file
+    // the process has not imported yet.
+    const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ne-watch-')));
+    fs.cpSync(src, path.join(other, 'src'), { recursive: true });
+    const otherNear = path.join(other, 'src/app.module.ts');
+    const id = crypto
+      .createHash('sha1')
+      .update([otherNear, path.join(other, 'src/endpoints')].join('\0'))
+      .digest('hex')
+      .slice(0, 12);
+    const dir = path.join(other, 'node_modules/.cache/nestjs-endpoints');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${id}.mjs`), whole.slice(0, Math.floor(whole.length * share)));
+    await expect(
+      watchRoutingFiles({ directory: path.join(other, 'src/endpoints'), near: otherNear }),
+    ).resolves.toBeUndefined();
+  },
+);
+
 test('a start that failed leaves nothing behind: a later app in the process tries again', async () => {
-  // The file an earlier run left, cut short.
+  // A file of that name that is no module, which the import fails.
   const id = crypto
     .createHash('sha1')
     .update([near, path.join(src, 'endpoints')].join('\0'))
@@ -216,7 +248,7 @@ test('warns once and carries on where node_modules cannot be written', async () 
   await expect(watch()).resolves.toBeUndefined();
   // Another router of the same app: still one warning.
   await expect(
-    watchRoutingFiles({ directories: [path.join(src, 'admin')], near }),
+    watchRoutingFiles({ directory: path.join(src, 'admin'), near }),
   ).resolves.toBeUndefined();
   expect(warn).toHaveBeenCalledTimes(1);
   expect(warn).toHaveBeenCalledWith(
@@ -233,4 +265,44 @@ test('warns and carries on where there is no node_modules above the app', async 
   await expect(watch()).resolves.toBeUndefined();
   expect(warn).toHaveBeenCalledTimes(1);
   fs.mkdirSync(path.join(project, 'node_modules'));
+});
+
+test('never keeps alive the process it watches in', { timeout: 15_000 }, async () => {
+  // Folders in folders: where a recursive watch isn't native (Linux), Node opens a watcher for
+  // each folder, and before Node 24.22 and 26.9 the watcher's unref() didn't reach them.
+  touch('endpoints/shop/orders/$orderId/view.endpoint.ts');
+  touch('endpoints/shop/orders/items/list.endpoint.ts');
+  touch('endpoints/admin/users/roles/list.endpoint.ts');
+  const built = pathToFileURL(path.resolve(import.meta.dirname, '../dist/watch.js')).href;
+  // The built watcher, as an app with `watch` on runs it, in a process that then does nothing
+  // more: it ends once nothing else is left to run.
+  const options = { directory: path.join(src, 'endpoints'), near };
+  const script = `
+    const { watchRoutingFiles } = await import(${JSON.stringify(built)});
+    await watchRoutingFiles(${JSON.stringify(options)});
+    console.log('watching');
+  `;
+  const child = spawn(process.execPath, ['--input-type=module', '--eval', script], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
+  child.stderr.on('data', (chunk: Buffer) => (err += chunk.toString()));
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const exit = await Promise.race([
+      new Promise<number | null>((resolve) => child.on('exit', resolve)),
+      new Promise<string>((resolve) => {
+        timer = setTimeout(() => resolve('still running after 5 s'), 5000);
+      }),
+    ]);
+    // Exited by itself, and only after it was watching: not by failing to start.
+    expect({ exit, out, err }).toEqual({ exit: 0, out: 'watching\n', err: expect.any(String) });
+  } finally {
+    clearTimeout(timer);
+    // By its PID, and only if it is still running.
+    child.kill('SIGKILL');
+  }
+  expect(await listed()).toContain('endpoints/shop/orders/$orderId/view.endpoint.ts');
 });

@@ -1,3 +1,3 @@
-import { endpoint } from '../../../../../src/endpoint-fn';
+import router from '../router';
 
-export default endpoint.query({ handler: () => 'beside a file that is no router' });
+export default router.query({ handler: () => 'beside a file that is no router' });

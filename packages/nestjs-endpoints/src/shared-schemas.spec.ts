@@ -1,41 +1,34 @@
 import { expect, test } from 'vitest';
 import * as z from 'zod';
 import type { EndpointDescriptor } from './descriptors';
-import { mergeSharedSchemas, reachableSchemas, rewriteOutputRefs } from './shared-schemas';
+import { mergeSharedSchemas, reachableSchemas, rewriteOutputRefs, rootsOf } from './shared-schemas';
 import { toJsonSchema } from './zod-to-openapi';
 
 function descriptor(
   operationId: string,
   parts: {
     input?: z.ZodType;
-    params?: z.ZodType;
+    path?: z.ZodType;
     query?: z.ZodType;
     output?: z.ZodType;
   },
 ): EndpointDescriptor {
   const conv = (s: z.ZodType, io: 'input' | 'output', ref: string) => toJsonSchema(s, io, ref);
-  const params = parts.params && toJsonSchema(parts.params, 'input');
+  const path = parts.path && toJsonSchema(parts.path, 'input');
   const query = parts.query && toJsonSchema(parts.query, 'input');
   return {
     operationId,
     kind: 'mutation',
     method: 'post',
-    path: '/' + operationId,
+    url: '/' + operationId,
     pathParams: [],
     namespaceChain: [],
     tags: [],
-    summary: operationId,
-    ...(params ? { params: { ...params, parameters: [] } } : {}),
+    status: 200,
+    ...(path ? { path } : {}),
     ...(query ? { query: { ...query, parameters: [] } } : {}),
     ...(parts.input ? { input: conv(parts.input, 'input', operationId + 'Input') } : {}),
-    outputs: parts.output
-      ? [
-          {
-            status: 200,
-            schema: conv(parts.output, 'output', operationId + 'Output'),
-          },
-        ]
-      : [],
+    ...(parts.output ? { output: conv(parts.output, 'output', operationId + 'Output') } : {}),
   };
 }
 
@@ -155,15 +148,41 @@ test('reachableSchemas follows refs transitively', () => {
   expect(Object.keys(reached).sort()).toEqual(['Inner', 'Mid', 'aInput']);
 });
 
-test('params components are input-direction', () => {
+test('reachableSchemas reaches ids whose refs escape "/" and "~", and their twins', () => {
+  const slashed = z.object({ s: z.string().default('x') }).meta({ id: 'a/b' });
+  const tilded = z.object({ t: z.string() }).meta({ id: 'c~d' });
+  const d = descriptor('a', {
+    input: z.object({ slashed, tilded }),
+    output: z.object({ slashed, tilded }),
+  });
+  const shared = mergeSharedSchemas([d]);
+  expect(shared.renamed).toEqual(new Map([['a/b', 'a/bOutput']]));
+  expect((shared.schemas.aOutput as any).properties.slashed.$ref).toBe(
+    '#/components/schemas/a~1bOutput',
+  );
+  expect(Object.keys(reachableSchemas([d.input!.json], shared)).sort()).toEqual([
+    'a/b',
+    'aInput',
+    'c~d',
+  ]);
+  expect(Object.keys(reachableSchemas(rootsOf(d, shared.renamed), shared)).sort()).toEqual([
+    'a/b',
+    'a/bOutput',
+    'aInput',
+    'aOutput',
+    'c~d',
+  ]);
+});
+
+test('path components are input-direction', () => {
   const slug = z.string().min(2).meta({ id: 'Slug' });
-  const shared = mergeSharedSchemas([descriptor('a', { params: z.object({ slug }) })]);
+  const shared = mergeSharedSchemas([descriptor('a', { path: z.object({ slug }) })]);
   expect(shared.schemas.Slug).toBeDefined();
   expect(() =>
     mergeSharedSchemas([
-      descriptor('a', { params: z.object({ slug }) }),
+      descriptor('a', { path: z.object({ slug }) }),
       descriptor('b', {
-        params: z.object({
+        path: z.object({
           slug: z.string().min(3).meta({ id: 'Slug' }),
         }),
       }),

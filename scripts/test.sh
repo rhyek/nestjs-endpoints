@@ -9,7 +9,9 @@
 #   react-query  the generated React Query client, against the built test-app-express
 #   example      examples/file-based-routing, a workspace of its own (installed separately), and
 #                the client its API writes
-#   journey      a new monorepo taken through a developer's first day, with both dev servers up
+#   journey      a new monorepo taken through a developer's first day, with both dev servers up,
+#                once for each way the API's dev server runs (nest, oxc, swc), or only for those
+#                `JOURNEY_RUNNER` names, separated by spaces
 set -e
 __dirname=$(realpath "$(dirname "$0")")
 root=$(realpath "$__dirname/..")
@@ -95,8 +97,13 @@ run_suite() {
     journey)
       # A project of its own in a temporary folder, which installs the built library and the
       # two apps' packages from the registry, and loads its web app in Playwright's Chromium.
+      # The runners are the Development guide's commands (packages/test/test-journey/test/runner.ts).
+      # Each run is the same story, so the count is one run's.
       pnpm --filter test-journey run tscheck
-      pnpm --filter test-journey test $(report journey)
+      for runner in ${JOURNEY_RUNNER:-nest oxc swc}; do
+        echo "== journey, with $runner"
+        JOURNEY_RUNNER=$runner pnpm --filter test-journey test $(report journey)
+      done
       record_count journey
       ;;
     *)

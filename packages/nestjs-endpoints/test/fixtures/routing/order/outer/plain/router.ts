@@ -1,4 +1,4 @@
-import { EndpointRouter } from '../../../../../../src/endpoint-router';
+import outer from '../router';
 
 // Declares no hook, property or method, between two routers that do.
-export default EndpointRouter.create();
+export default outer.subrouter();

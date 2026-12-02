@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { assertPortsFree } from '../../../ports';
 import { API_PORT } from './ports';
 
 // The app these specs call: test-app-express, built (`pnpm --filter test-app-express build`)
@@ -11,6 +12,7 @@ const LISTENING = `Server is running on port ${API_PORT}`;
 const STARTUP_TIMEOUT = 60_000;
 
 export default async function startApp() {
+  await assertPortsFree('react-query-api');
   // An environment that says nothing of where the app runs, but for its port.
   const { NODE_ENV: _, ...inherited } = process.env;
   const child = spawn(process.execPath, ['dist/main.js'], {

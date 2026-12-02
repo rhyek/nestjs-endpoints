@@ -7,198 +7,175 @@ export type ShopCateringBookInput = {
   /**
    * @description
    * Format: `email`
-   * @type string
    */
   email: string;
   date: string;
-};
+}
 
 export type ShopCateringBookOutput = {
   confirmed: boolean;
   for: string;
   on: string;
-};
+}
 
 export type ShopHomepageOutput = {
   tagline: string;
-};
+}
 
 export type ShopRecipesCreateInput = {
   /**
    * @minLength 1
-   * @type string
    */
   name: string;
-};
+}
 
 export type ShopRecipesCreateOutput = {
   id: number;
   name: string;
-};
+}
 
 export type ShopRecipesEditInput = {
   /**
    * @minLength 1
-   * @type string
    */
   name: string;
-};
+}
 
 export type ShopRecipesEditOutput = {
   id: number;
   name: string;
-};
+}
 
 export type ShopRecipesListOutput = {
   id: number;
   name: string;
-}[];
+}[]
 
 export type ShopRecipesViewOutput = {
   id: number;
   name: string;
-};
+}
 
 export type ShopStatsOutput = {
   visitors: number;
-};
-
-export type ShopCateringBookStatus200 = ShopCateringBookOutput;
-
-export type ShopCateringBookBody = ShopCateringBookInput;
+}
 
 export type ShopCateringBookOptions = {
-  body: ShopCateringBookBody;
+  body: ShopCateringBookInput;
   path?: never;
   query?: never;
   headers?: never;
-};
+}
 
 export type ShopCateringBookResponses = {
-  '200': ShopCateringBookStatus200;
-};
+  '200': ShopCateringBookOutput;
+}
 
 /**
  * @description Union of all possible responses
  */
-export type ShopCateringBookResponse = ShopCateringBookStatus200;
-
-export type ShopHomepageStatus200 = ShopHomepageOutput;
+export type ShopCateringBookResponse = ShopCateringBookOutput
 
 export type ShopHomepageOptions = {
   body?: never;
   path?: never;
   query?: never;
   headers?: never;
-};
+}
 
 export type ShopHomepageResponses = {
-  '200': ShopHomepageStatus200;
-};
+  '200': ShopHomepageOutput;
+}
 
 /**
  * @description Union of all possible responses
  */
-export type ShopHomepageResponse = ShopHomepageStatus200;
-
-export type ShopRecipesCreateStatus200 = ShopRecipesCreateOutput;
-
-export type ShopRecipesCreateBody = ShopRecipesCreateInput;
+export type ShopHomepageResponse = ShopHomepageOutput
 
 export type ShopRecipesCreateOptions = {
-  body: ShopRecipesCreateBody;
+  body: ShopRecipesCreateInput;
   path?: never;
   query?: never;
   headers?: never;
-};
+}
 
 export type ShopRecipesCreateResponses = {
-  '200': ShopRecipesCreateStatus200;
-};
+  '200': ShopRecipesCreateOutput;
+}
 
 /**
  * @description Union of all possible responses
  */
-export type ShopRecipesCreateResponse = ShopRecipesCreateStatus200;
+export type ShopRecipesCreateResponse = ShopRecipesCreateOutput
 
 export type ShopRecipesEditPath = {
   recipeId: number;
-};
-
-export type ShopRecipesEditStatus200 = ShopRecipesEditOutput;
-
-export type ShopRecipesEditBody = ShopRecipesEditInput;
+}
 
 export type ShopRecipesEditOptions = {
-  body: ShopRecipesEditBody;
+  body: ShopRecipesEditInput;
   path: ShopRecipesEditPath;
   query?: never;
   headers?: never;
-};
+}
 
 export type ShopRecipesEditResponses = {
-  '200': ShopRecipesEditStatus200;
-};
+  '200': ShopRecipesEditOutput;
+}
 
 /**
  * @description Union of all possible responses
  */
-export type ShopRecipesEditResponse = ShopRecipesEditStatus200;
-
-export type ShopRecipesListStatus200 = ShopRecipesListOutput;
+export type ShopRecipesEditResponse = ShopRecipesEditOutput
 
 export type ShopRecipesListOptions = {
   body?: never;
   path?: never;
   query?: never;
   headers?: never;
-};
+}
 
 export type ShopRecipesListResponses = {
-  '200': ShopRecipesListStatus200;
-};
+  '200': ShopRecipesListOutput;
+}
 
 /**
  * @description Union of all possible responses
  */
-export type ShopRecipesListResponse = ShopRecipesListStatus200;
+export type ShopRecipesListResponse = ShopRecipesListOutput
 
 export type ShopRecipesViewPath = {
   recipeId: number;
-};
-
-export type ShopRecipesViewStatus200 = ShopRecipesViewOutput;
+}
 
 export type ShopRecipesViewOptions = {
   body?: never;
   path: ShopRecipesViewPath;
   query?: never;
   headers?: never;
-};
+}
 
 export type ShopRecipesViewResponses = {
-  '200': ShopRecipesViewStatus200;
-};
+  '200': ShopRecipesViewOutput;
+}
 
 /**
  * @description Union of all possible responses
  */
-export type ShopRecipesViewResponse = ShopRecipesViewStatus200;
-
-export type ShopStatsStatus200 = ShopStatsOutput;
+export type ShopRecipesViewResponse = ShopRecipesViewOutput
 
 export type ShopStatsOptions = {
   body?: never;
   path?: never;
   query?: never;
   headers?: never;
-};
+}
 
 export type ShopStatsResponses = {
-  '200': ShopStatsStatus200;
-};
+  '200': ShopStatsOutput;
+}
 
 /**
  * @description Union of all possible responses
  */
-export type ShopStatsResponse = ShopStatsStatus200;
+export type ShopStatsResponse = ShopStatsOutput

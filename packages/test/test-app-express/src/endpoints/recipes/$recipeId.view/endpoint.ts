@@ -1,8 +1,9 @@
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { RecipesRepository } from '../repository.service';
+import router from '../router';
 
-export default endpoint.query({
-  params: z.object({
+export default router.query({
+  path: z.object({
     recipeId: z.coerce.number(),
   }),
   output: z.object({
@@ -13,7 +14,7 @@ export default endpoint.query({
   inject: {
     recipesRepository: RecipesRepository,
   },
-  handler: ({ params, recipesRepository }) => {
-    return recipesRepository.find(params.recipeId);
+  handler: ({ path, recipesRepository }) => {
+    return recipesRepository.find(path.recipeId);
   },
 });

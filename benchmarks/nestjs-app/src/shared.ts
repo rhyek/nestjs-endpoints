@@ -87,6 +87,23 @@ export function listUsers(): { items: User[]; total: number } {
 
 export const healthBody = { status: 'ok' };
 
+/**
+ * Where a request's time is noted by what times it, in place of a console: writing a line for
+ * each request would measure the console.
+ */
+export const timings = { count: 0, last: 0 };
+
+export function noteTiming(ms: number): void {
+  timings.count++;
+  timings.last = ms;
+}
+
+export const timedBody = { ok: true };
+
+export function pageBody(page: number): { page: number } {
+  return { page };
+}
+
 /** The resolved version of each package the app runs on, for the results file. */
 export function resolvedVersions(packages: string[]): Record<string, string> {
   const versions: Record<string, string> = {};

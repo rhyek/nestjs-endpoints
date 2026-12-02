@@ -1,6 +1,7 @@
 import type { INestApplication, NestApplicationOptions } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { TestingModule } from '@nestjs/testing';
+import type { Request, Response } from 'express';
 
 /**
  * The app of a testing module, listening. `configure` is given the app before it starts: what
@@ -20,4 +21,16 @@ export async function createApp(
   // request then reaches that process (a 501, a socket hang up).
   await app.listen(0, '127.0.0.1');
   return { app, httpAdapter: 'express' };
+}
+
+/** The request and response this app's adapter hands an endpoint, as `@Req()` and `@Res()`. */
+export type AppRequest = Request;
+export type AppResponse = Response;
+
+// What an app declares of itself for the package's types: an async interceptor's `req` and `res`
+// are its adapter's.
+declare module 'nestjs-endpoints' {
+  interface Register {
+    app: NestExpressApplication;
+  }
 }

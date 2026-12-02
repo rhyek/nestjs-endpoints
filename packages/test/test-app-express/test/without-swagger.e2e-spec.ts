@@ -1,15 +1,75 @@
 import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createInstalledProject, filesIn, platformPackage, run } from './installed-project';
+import {
+  createInstalledProject,
+  filesIn,
+  platformPackage,
+  run,
+  writeFiles,
+} from './installed-project';
 import type { Report } from './without-swagger/app';
 
 const fixture = path.join(import.meta.dirname, 'without-swagger/app.ts');
+
+// The routers and endpoints the app serves, written beside it as text: Node runs them as they
+// are, stripping their types, and an import names its file.
+const endpointSources = {
+  'endpoints/router.ts': `import { router } from 'nestjs-endpoints';
+
+export default router();
+`,
+  'endpoints/book.endpoint.ts': `import { z } from 'zod';
+import router from './router.ts';
+
+export default router.mutation({
+  route: '/appointments/book',
+  summary: 'Book an appointment',
+  tags: ['calendar'],
+  input: z.object({ taken: z.boolean() }),
+  output: z
+    .discriminatedUnion('result', [
+      z.object({ result: z.literal('booked'), id: z.number() }),
+      z.object({ result: z.literal('taken'), message: z.string() }),
+    ])
+    .meta({ description: 'Booked, or why not' }),
+  handler: ({ input }) =>
+    input.taken ? { result: 'taken', message: 'Taken' } : { result: 'booked', id: 7 },
+});
+`,
+  'endpoints/orders/router.ts': `import router from '../router.ts';
+
+export default router.subrouter({ namespace: 'orders', description: 'Orders' });
+`,
+  'endpoints/orders/create.endpoint.ts': `import { z } from 'zod';
+import router from './router.ts';
+
+export default router.mutation({
+  route: 'create',
+  input: z.object({ productId: z.string(), quantity: z.number().int().min(1) }),
+  output: z.object({ id: z.number(), productId: z.string() }),
+  handler: ({ input }) => ({ id: 1, productId: input.productId }),
+});
+`,
+  'endpoints/orders/view.endpoint.ts': `import { z } from 'zod';
+import router from './router.ts';
+
+export default router.query({
+  route: ':orderId/view',
+  method: 'get',
+  path: z.object({ orderId: z.coerce.number() }),
+  query: z.object({ tags: z.array(z.string()).default([]) }),
+  output: z.object({ id: z.number(), tags: z.array(z.string()) }),
+  handler: ({ path, query }) => ({ id: path.orderId, tags: query.tags }),
+});
+`,
+};
 
 type Project = { directory: string; output: string };
 
 async function createProject(swagger: 'absent' | 'installed' | 'broken'): Promise<Project> {
   const directory = await createInstalledProject('without-swagger-', swagger);
   await cp(fixture, path.join(directory, 'app.ts'));
+  await writeFiles(directory, endpointSources);
   return { directory, output: path.join(directory, 'generated') };
 }
 
@@ -76,8 +136,8 @@ describe('an app that does not install @nestjs/swagger', () => {
       body: { message: 'Validation failed', errors: [{ path: ['quantity'] }] },
     });
     expect(served.view).toEqual({ status: 200, body: { id: 12, tags: ['new'] } });
-    expect(served.booked).toEqual({ status: 201, body: { id: 7 } });
-    expect(served.taken).toEqual({ status: 409, body: { message: 'Taken' } });
+    expect(served.booked).toEqual({ status: 200, body: { result: 'booked', id: 7 } });
+    expect(served.taken).toEqual({ status: 200, body: { result: 'taken', message: 'Taken' } });
   });
 
   test('ApiQueries() and ApiParams() leave a plain controller serving', () => {
@@ -110,9 +170,11 @@ describe('an app that does not install @nestjs/swagger', () => {
           strict: true,
           noEmit: true,
           skipLibCheck: false,
+          // As the endpoint files import their routers, by the file Node runs.
+          allowImportingTsExtensions: true,
           types: ['node'],
         },
-        files: ['app.ts'],
+        files: ['app.ts', ...Object.keys(endpointSources)],
       }),
     );
 

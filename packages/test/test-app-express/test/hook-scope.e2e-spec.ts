@@ -1,6 +1,6 @@
 import { Injectable, Module, Scope } from '@nestjs/common';
-import { endpoint } from 'nestjs-endpoints';
 import request from 'supertest';
+import api from './api';
 import { appWith } from './app-with';
 
 // NestJS calls lifecycle hooks only on what it makes once. An app with a router or a root
@@ -10,8 +10,8 @@ describe('an endpoint that declares a lifecycle hook and is made for each reques
     @Injectable({ scope: Scope.REQUEST })
     class PerRequest {}
     let started = 0;
-    const Hooked = endpoint.query({
-      path: 'hook-scope/hooked',
+    const Hooked = api.query({
+      route: 'hook-scope/hooked',
       inject: { perRequest: PerRequest },
       lifecycle: {
         onModuleInit() {
@@ -20,7 +20,7 @@ describe('an endpoint that declares a lifecycle hook and is made for each reques
       },
       handler: () => 'never',
     });
-    const Plain = endpoint.query({ path: 'hook-scope/plain', handler: () => 'plain' });
+    const Plain = api.query({ route: 'hook-scope/plain', handler: () => 'plain' });
     @Module({ controllers: [Hooked, Plain], providers: [PerRequest] })
     class AppModule {}
     const { app } = await appWith([AppModule]);

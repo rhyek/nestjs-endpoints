@@ -1,15 +1,10 @@
 import { Module } from '@nestjs/common';
-import { EndpointRouter } from 'nestjs-endpoints';
 import { AuthService } from './auth.service';
+import authRouter from './router';
 
 @Module({
   providers: [AuthService],
   exports: [AuthService],
-  imports: [
-    EndpointRouter.create({
-      basePath: 'auth',
-      providers: [AuthService],
-    }),
-  ],
+  imports: [authRouter],
 })
 export class AuthModule {}

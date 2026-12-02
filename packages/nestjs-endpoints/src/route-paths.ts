@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA, VERSION_METADATA } from '@nestjs/common/constants';
 import { MetadataScanner } from '@nestjs/core';
-import { trimSlashes } from './url-params';
+import { joinRoute } from './url-segments';
 
 type Version = string | typeof VERSION_NEUTRAL | (string | typeof VERSION_NEUTRAL)[];
 
@@ -25,13 +25,8 @@ const segmentsOf = (path: string) => path.split('/').filter(Boolean);
  * `/venues` and `/venues/…`. The wildcard is named, as path-to-regexp 8 has it.
  */
 export function underPattern(basePath: string): string {
-  const base = trimSlashes(basePath);
+  const base = joinRoute(basePath);
   return base ? `${base}{/*path}` : '{*path}';
-}
-
-/** `path`, given from a router's base path, as a whole path. The base path may be the root. */
-export function underBase(basePath: string, path: string): string {
-  return [trimSlashes(basePath), trimSlashes(path)].filter(Boolean).join('/');
 }
 
 /** Whether `basePath` is `above` or under it, segment by segment. */
@@ -79,7 +74,7 @@ export function routesOf(cls: Type): Route[] {
     const version = (Reflect.getMetadata(VERSION_METADATA, handler) as Version | undefined) ?? own;
     return pathsOf(cls).flatMap((path) =>
       pathsOf(handler).map((handlerPath) => ({
-        path: underBase(path, handlerPath),
+        path: joinRoute(path, handlerPath),
         method,
         version,
       })),

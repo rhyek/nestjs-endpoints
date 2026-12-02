@@ -73,4 +73,31 @@ export const scenarios: Scenario[] = [
     status: 200,
     parity: 'bytes',
   },
+  // Code before and after a handler. Plain NestJS has an interceptor class for it, the docs'
+  // `LoggingInterceptor`; nestjs-endpoints also has an async interceptor, a function of its
+  // router. `interceptor` has both apps use the class, to tell the two apps apart there first.
+  {
+    id: 'interceptor',
+    title: 'GET, an interceptor class around the handler',
+    method: 'GET',
+    path: '/timed-class/view',
+    status: 200,
+    parity: 'bytes',
+  },
+  {
+    id: 'around',
+    title: 'GET, an async interceptor against an interceptor class, request values without pipes',
+    method: 'GET',
+    path: '/timed/view',
+    status: 200,
+    parity: 'bytes',
+  },
+  {
+    id: 'around-pipes',
+    title: 'GET, an async interceptor against an interceptor class, a request value with a pipe',
+    method: 'GET',
+    path: '/timed-piped/view?page=3',
+    status: 200,
+    parity: 'bytes',
+  },
 ];

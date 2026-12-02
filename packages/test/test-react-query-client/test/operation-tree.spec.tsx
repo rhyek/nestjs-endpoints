@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import React, { useMemo } from 'react';
 import {
   createApiClient,
-  type InputSchema,
+  type RequestSchema,
 } from '../../test-app-express/generated/react-query-client';
 import { App } from '../src/App';
 import { loadGreeting } from '../src/loaders';
@@ -17,7 +17,8 @@ const api = createApiClient({
 // HTTP response, so a call that succeeds went through `api`.
 const unreachable = createApiClient({ baseURL: 'http://127.0.0.1:1' });
 
-const networkError = { isAxiosError: true, code: 'ERR_NETWORK' };
+// What the client rejects with when no server answers.
+const networkError = { name: 'ConnectionError' };
 
 function WithQueryClient({ children }: { children: React.ReactNode }) {
   const queryClient = useMemo(() => new QueryClient(), []);
@@ -103,7 +104,29 @@ describe('the operation tree', () => {
     expect('query' in api.greet.schemas).toBe(false);
   });
 
-  test('an endpoint.query() is a query whatever its method', () => {
+  test('schemas.headers describes the header parameters', () => {
+    expect(api.tenant.schemas.headers).toMatchObject({
+      type: 'object',
+      properties: { 'x-tenant': { type: 'string' }, 'x-limit': { type: 'integer' } },
+      required: ['x-tenant'],
+    });
+    type Headers = NonNullable<Parameters<typeof api.tenant>[0]>['headers'];
+    expectTypeOf(api.tenant.schemas.headers).toEqualTypeOf<RequestSchema<NonNullable<Headers>>>();
+  });
+
+  test('schemas.path describes the path parameters', () => {
+    expect(api.recipesView.schemas).toEqual({
+      path: {
+        type: 'object',
+        properties: { recipeId: { type: 'number' } },
+        required: ['recipeId'],
+      },
+    });
+    type Path = NonNullable<Parameters<typeof api.recipesView>[0]>['path'];
+    expectTypeOf(api.recipesView.schemas.path).toEqualTypeOf<RequestSchema<NonNullable<Path>>>();
+  });
+
+  test('a router.query() is a query whatever its method', () => {
     // `search` is a POST, `oauthCallback` a GET; both get query helpers.
     for (const op of [api.search, api.oauthCallback]) {
       expect(typeof op.queryOptions).toBe('function');
@@ -112,7 +135,7 @@ describe('the operation tree', () => {
     }
     expect(typeof api.useSearch).toBe('function');
     expect(typeof api.useOauthCallback).toBe('function');
-    // And an endpoint.mutation() gets mutation helpers.
+    // And a router.mutation() gets mutation helpers.
     expect(typeof api.profileUpdate.mutationOptions).toBe('function');
     expect('queryOptions' in api.profileUpdate).toBe(false);
   });
@@ -126,7 +149,7 @@ describe('the operation tree', () => {
     type Body = NonNullable<Parameters<typeof api.profileUpdate>[0]>['body'];
     // Defaulted and nullish fields may be left out of what a form sends.
     expectTypeOf<{ name: string; address: null }>().toExtend<Body>();
-    expectTypeOf(api.profileUpdate.schemas.input).toEqualTypeOf<InputSchema<Body>>();
+    expectTypeOf(api.profileUpdate.schemas.input).toEqualTypeOf<RequestSchema<Body>>();
     // The call keeps its own generic signature beside the tree.
     expectTypeOf(api.greet).toBeCallableWith({
       body: { name: 'Ana' },

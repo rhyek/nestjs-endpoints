@@ -122,6 +122,8 @@ export async function createSandbox() {
 
     exists,
 
+    filesUnder,
+
     /**
      * The client the API generates for the web app: `apps/web/src/api-client.tsx`, and every
      * file of the folder beside it.

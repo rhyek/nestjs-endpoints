@@ -1,5 +1,6 @@
 import { Injectable, Module, OnModuleInit } from '@nestjs/common';
 import { NestjsEndpoints } from '../../../src/nestjs-endpoints';
+import router from './endpoints/router';
 
 /** What the spec reads to tell whether the app was started: see `command.spec.ts`. */
 export const ran: string[] = ((globalThis as { commandFixtureRan?: string[] }).commandFixtureRan ??=
@@ -19,7 +20,7 @@ export class Probe implements OnModuleInit {
 @Module({
   imports: [
     NestjsEndpoints.forRoot({
-      router: { rootDirectory: './endpoints' },
+      router,
       // Read when it is called: each test has its own folder.
       clients: () => [
         { type: 'axios', outputFile: `${process.env.COMMAND_FIXTURE_OUT}/client.ts` },

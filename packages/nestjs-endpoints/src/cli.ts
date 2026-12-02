@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
-import { runCommand } from './codegen/command';
+import { runCli } from './commands';
 
-process.exitCode = await runCommand(process.argv.slice(2), {
+process.exitCode = await runCli(process.argv.slice(2), {
   cwd: process.cwd(),
   bin: fileURLToPath(import.meta.url),
   out: (line) => console.log(line),

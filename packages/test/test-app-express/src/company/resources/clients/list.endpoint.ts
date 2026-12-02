@@ -1,7 +1,7 @@
 import router from './router';
 
 // Its hook runs after its router's.
-export default router.endpoint.query({
+export default router.query({
   lifecycle: {
     onModuleInit() {
       this.log.entries.push('clients endpoint init');

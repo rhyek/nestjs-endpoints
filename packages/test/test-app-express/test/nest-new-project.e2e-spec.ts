@@ -1,7 +1,25 @@
-import { mkdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { linkPackage, linkTypescriptWithApi } from './installed-project';
-import { adapterSource, createNestProject, NEST, NestProject, SETUP_TIMEOUT } from './nest-project';
+import {
+  adapterSource,
+  CLI,
+  createNestProject,
+  NEST,
+  NestProject,
+  SETUP_TIMEOUT,
+} from './nest-project';
 
 // The scripts of the project `nest new` makes, run on that project once nestjs-endpoints was
 // added to it. `start` and `start:dev` have a spec of their own, `routing-nest-cli`; these are
@@ -97,28 +115,48 @@ describe('a project made by `nest new`, with nestjs-endpoints added', { timeout:
     expect((await json('nest-cli.json')).compilerOptions).toEqual({ deleteOutDir: true });
   });
 
-  test('installing the package into a git checkout writes the agent files, and leaves the project as Nest made it', async () => {
+  test("`skills sync` links the package's skills into the checkout, and leaves the project as Nest made it", async () => {
     await mkdir(inProject('.git'));
     try {
       const before = await project.files();
 
-      await project.postinstall();
+      const output = await script([CLI, 'skills', 'sync', '--yes']);
 
-      expect(await project.files()).toEqual(
-        [
-          ...before,
-          '.claude/rules/nestjs-endpoints.md',
-          '.claude/skills/nestjs-endpoints/SKILL.md',
-          '.claude/skills/nestjs-endpoints-refactor/SKILL.md',
-        ].sort(),
+      expect(output).toContain(`Root: ${project.directory}`);
+      // The project is its own root: each link goes up out of `<agent>/skills`, into the copy.
+      for (const folder of ['.claude/skills', '.agents/skills']) {
+        const link = inProject(`${folder}/nestjs-endpoints`);
+        expect(await readlink(link)).toBe(
+          '../../node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints',
+        );
+        expect(await realpath(link)).toBe(
+          await realpath(inProject('node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints')),
+        );
+        expect(await read(`${folder}/nestjs-endpoints/SKILL.md`)).toMatch(
+          /^---\nname: nestjs-endpoints\n/,
+        );
+        expect(await readdir(inProject(folder))).toEqual(['nestjs-endpoints']);
+      }
+      // The docs are in the package once the site was built (`pnpm build`).
+      if (
+        existsSync(
+          inProject('node_modules/nestjs-endpoints/agent-skills/nestjs-endpoints/docs/llms.txt'),
+        )
+      ) {
+        expect(await read('.claude/skills/nestjs-endpoints/docs/llms.txt')).toContain(
+          'nestjs-endpoints',
+        );
+      }
+      // Past the links, which Node's listing goes into, the project is as Nest made it.
+      const outsideTheLinks = (await project.files()).filter(
+        (file) => !/^\.(claude|agents)\/skills\//.test(file),
       );
-      expect(await read('.claude/rules/nestjs-endpoints.md')).toContain(
-        `require.resolve('nestjs-endpoints/docs/llms.txt')`,
-      );
+      expect(outsideTheLinks).toEqual(before);
       expect(await read('.gitattributes')).toBe('* text=auto eol=lf\n');
     } finally {
       await rm(inProject('.git'), { recursive: true });
       await rm(inProject('.claude'), { recursive: true, force: true });
+      await rm(inProject('.agents'), { recursive: true, force: true });
     }
   });
 
@@ -227,10 +265,18 @@ describe('a project made by `nest new`, with nestjs-endpoints added', { timeout:
   describe('its root module', () => {
     let appModule: string;
 
-    const router = (folder: string) =>
-      `EndpointRouter.create({ rootDirectory: './${folder}', providers: [Clock, HealthService] })`;
+    // A second top-level router, in a folder of its own with no endpoint files.
+    const moreRouter = path.join('src', 'more', 'router.ts');
+    const moreRouterSource = `import { router } from 'nestjs-endpoints';
+import { Clock, HealthService } from '../health.service.js';
 
-    /** Replaces the app module's `imports` with `imports`, written as source. */
+export default router({ providers: [Clock, HealthService] });
+`;
+
+    /**
+     * Replaces the app module's `imports` with `imports`, written as source: `router`, the root
+     * router it imports, and `more`, the router of `src/more`.
+     */
     async function withImports(imports: string) {
       const start = appModule.indexOf('imports: [');
       const end = appModule.indexOf('controllers:');
@@ -238,8 +284,8 @@ describe('a project made by `nest new`, with nestjs-endpoints added', { timeout:
         project.appModule,
         appModule
           .replace(
-            "import { NestjsEndpoints } from 'nestjs-endpoints';",
-            "import { EndpointRouter, NestjsEndpoints } from 'nestjs-endpoints';",
+            "import router from './endpoints/router.js';",
+            "import router from './endpoints/router.js';\nimport more from './more/router.js';",
           )
           .replace(appModule.slice(start, end), `imports: [${imports}],\n  `),
       );
@@ -247,6 +293,12 @@ describe('a project made by `nest new`, with nestjs-endpoints added', { timeout:
 
     beforeAll(async () => {
       appModule = await readFile(project.appModule, 'utf-8');
+      await mkdir(path.dirname(inProject(moreRouter)), { recursive: true });
+      await writeFile(inProject(moreRouter), moreRouterSource);
+    });
+
+    afterAll(async () => {
+      await rm(path.dirname(inProject(moreRouter)), { recursive: true, force: true });
     });
 
     beforeEach(async () => {
@@ -258,7 +310,7 @@ describe('a project made by `nest new`, with nestjs-endpoints added', { timeout:
     });
 
     test('with one router and no `NestjsEndpoints.forRoot`, starts: the router is its root', async () => {
-      await withImports(router('endpoints'));
+      await withImports('router');
 
       const { served, output } = await project.runOnce(START);
 
@@ -266,19 +318,19 @@ describe('a project made by `nest new`, with nestjs-endpoints added', { timeout:
     });
 
     test('with two routers and no `NestjsEndpoints.forRoot`, fails to start and asks for it', async () => {
-      await withImports(`${router('endpoints')}, ${router('more')}`);
+      await withImports('router, more');
 
       const { failed, served, output } = await project.runOnce(START);
 
       expect(failed).toBe(true);
       expect(served).toBeUndefined();
       expect(output).toContain(
-        'nestjs-endpoints: this app has 2 routers and no root. Add NestjsEndpoints.forRoot({ router: { … } }) to its root module; further routers stay as EndpointRouter.create().',
+        "nestjs-endpoints: this app has 2 routers made with router() and no root. Add NestjsEndpoints.forRoot() to its root module, with the app's root router if it has one: NestjsEndpoints.forRoot({ router }).",
       );
     });
 
     test('with `NestjsEndpoints.forRoot` and routers beside it, starts', async () => {
-      await withImports(`NestjsEndpoints.forRoot(), ${router('endpoints')}, ${router('more')}`);
+      await withImports('NestjsEndpoints.forRoot(), router, more');
 
       const { served, output } = await project.runOnce(START);
 

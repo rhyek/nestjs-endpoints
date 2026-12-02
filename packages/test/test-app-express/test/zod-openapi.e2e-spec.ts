@@ -1,14 +1,15 @@
 import { Module } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { endpoint, z } from 'nestjs-endpoints';
 import request from 'supertest';
+import { z } from 'zod';
+import api from './api';
 import { createApp } from './create-app';
 import { openApiDocument } from './openapi-document';
 
 describe('zod-openapi', () => {
   test('payloads are correct', async () => {
-    const testEndpoint = endpoint.mutation({
-      path: '/test1',
+    const testEndpoint = api.mutation({
+      route: '/test1',
       input: z.object({
         name: z.string(),
         age: z.number().default(30),
@@ -53,8 +54,8 @@ describe('zod-openapi', () => {
     }
   });
   test('openapi schema is generated correctly', async () => {
-    const testEndpoint = endpoint.mutation({
-      path: '/test2',
+    const testEndpoint = api.mutation({
+      route: '/test2',
       input: z.object({
         name: z.string(),
         age: z.number().default(30),
@@ -165,8 +166,8 @@ describe('zod-openapi', () => {
     const address = z
       .object({ city: z.string(), country: z.string().default('GT') })
       .meta({ id: 'Address' });
-    const testEndpoint = endpoint.mutation({
-      path: '/shared-address',
+    const testEndpoint = api.mutation({
+      route: '/shared-address',
       input: z.object({ address }),
       output: z.object({ address }),
       handler: ({ input }) => input,

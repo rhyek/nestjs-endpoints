@@ -1,4 +1,4 @@
 import { ran } from '../../ran.middleware';
 import names from '../router';
 
-export default names.child({ middleware: [ran('extra')] });
+export default names.subrouter({ middleware: [ran('extra')] });

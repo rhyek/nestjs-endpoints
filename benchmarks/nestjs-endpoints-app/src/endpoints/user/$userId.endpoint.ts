@@ -1,11 +1,11 @@
-import { endpoint } from 'nestjs-endpoints';
 import { findUser, user, userParams, userQuery } from '../../shared';
+import router from '../router';
 
 // GET /user/:userId?include=profile
-export default endpoint.query({
+export default router.query({
   method: 'get',
-  params: userParams,
+  path: userParams,
   query: userQuery,
   output: user,
-  handler: ({ params, query }) => findUser(params.userId, query.include),
+  handler: ({ path, query }) => findUser(path.userId, query.include),
 });

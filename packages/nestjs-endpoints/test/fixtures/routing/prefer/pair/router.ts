@@ -1,3 +1,3 @@
-import { EndpointRouter } from '../../../../../src/endpoint-router';
+import prefer from '../router';
 
-export default EndpointRouter.create();
+export default prefer.subrouter();

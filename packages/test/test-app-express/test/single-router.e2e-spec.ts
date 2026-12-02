@@ -1,10 +1,10 @@
 import request from 'supertest';
 // Only the router imported below loads, with its own subtree.
-import ShopRouterModule from '../src/shop/router.module';
+import shopRouter from '../src/shop/router';
 import { appWith } from './app-with';
 
 test('a single router can be tested without the rest of the app', async () => {
-  const { app } = await appWith([ShopRouterModule]);
+  const { app } = await appWith([shopRouter]);
   const req = request(app.getHttpServer());
   try {
     await req.post('/shop/stats').expect(200, { visitors: 42 });

@@ -1,11 +1,11 @@
 ```ts twoslash
 // @filename: src/endpoints/orders/create.sample.ts
-// ---cut---
-import { endpoint, z } from 'nestjs-endpoints';
+import { z } from 'zod';
 import { DbService } from '../../db/db.service.js';
 import { orders } from '../../db/schema.js';
-
-export default endpoint.mutation({
+import router from './router.js';
+// ---cut---
+export default router.mutation({
   input: z.object({
     productId: z.string(),
     quantity: z.number().int().min(1),

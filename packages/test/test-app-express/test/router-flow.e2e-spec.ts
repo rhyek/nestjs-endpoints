@@ -3,10 +3,10 @@ import request from 'supertest';
 import squads from '../src/squads/router';
 import { appWithLog } from './order-log';
 
-// The squads tree is the one the docs draw: `squads`, `squad` made with its child(), and the
-// `invite` endpoint under that one, with a guard of its own. What the docs show of it is what
+// The squads tree is the one the docs draw: `squads`, `squad` made with its subrouter(), and
+// the `invite` endpoint under that one, with a guard of its own. What the docs show of it is what
 // this file asserts.
-describe('a router, its child router and an endpoint under that one', () => {
+describe('a router, its subrouter and an endpoint under that one', () => {
   let app: INestApplication;
   let log: string[];
   beforeAll(async () => {
@@ -33,11 +33,15 @@ describe('a router, its child router and an endpoint under that one', () => {
       'squads guard',
       'squad guard',
       'invite guard',
+      'squads around before',
       'squads interceptor before',
+      'squad around before',
       'squad interceptor before',
       'invite handler',
       'squad interceptor after',
+      'squad around after',
       'squads interceptor after',
+      'squads around after',
     ]);
   });
 

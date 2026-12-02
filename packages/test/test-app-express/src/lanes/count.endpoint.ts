@@ -1,4 +1,4 @@
 import router from './router';
 
 // A GET, which serves HEAD too.
-export default router.endpoint.query({ method: 'get', handler: () => 3 });
+export default router.query({ method: 'get', handler: () => 3 });

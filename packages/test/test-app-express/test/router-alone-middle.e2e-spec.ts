@@ -6,8 +6,8 @@ import { appWithLog, each, noted, passed } from './order-log';
 const routers = ['company', 'resources', 'clients', 'archive'];
 
 // `resources` is between `company`, which this app does not have, and `clients`, which it
-// finds, with the router made with `create()` under that.
-describe('a router between its parent and its own children, in an app without its parent', () => {
+// finds, with `archive` under that.
+describe('a router between its parent and its own subrouters, in an app without its parent', () => {
   let app: INestApplication;
   let log: string[];
   beforeAll(async () => {
@@ -29,7 +29,7 @@ describe('a router between its parent and its own children, in an app without it
     expect(log).toEqual(passed(routers.slice(0, 2)));
   });
 
-  test('the endpoint of a child it finds has them once, though both are without the parent', async () => {
+  test('the endpoint of a subrouter it finds has them once, though both are without the parent', async () => {
     log.length = 0;
     await request(app.getHttpServer()).post('/company/resources/clients/list').expect(200);
     expect(log).toEqual(passed(routers.slice(0, 3), 'clients handler'));

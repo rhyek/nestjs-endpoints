@@ -122,7 +122,7 @@ export async function createInstalledProject(
   ]) {
     await linkPackage(directory, name, 'library');
   }
-  for (const name of [await platformPackage(), 'rxjs', 'typescript', '@types/node']) {
+  for (const name of [await platformPackage(), 'typescript', '@types/node']) {
     await linkPackage(directory, name);
   }
 
@@ -151,6 +151,14 @@ export async function createInstalledProject(
 function ancestorsOf(file: string): string[] {
   const parts = file.split('/').slice(0, -1);
   return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+
+/** Writes each of `files`, by its path under `directory`, with the folders it is in. */
+export async function writeFiles(directory: string, files: Record<string, string>) {
+  for (const [file, source] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
+    await writeFile(path.join(directory, file), source);
+  }
 }
 
 /** The files under `directory`, relative to it, sorted. */
