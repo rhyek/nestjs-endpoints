@@ -135,13 +135,13 @@ describe.each(clients)('the generated %s client', (_, generated) => {
       const {
         data: { id },
       } = await client.userCreate({
-        body: { name: 'Jake', email: 'jake@gmail.com' },
+        body: { name: 'Jake', email: 'jake@example.com' },
       });
       const { data: user } = await client.userFind({ body: { id } });
       expect(user).toEqual({
         id,
         name: 'Jake',
-        email: 'jake@gmail.com',
+        email: 'jake@example.com',
       });
     } finally {
       await app.close();
@@ -321,7 +321,7 @@ describe.each(clients)('the generated %s client', (_, generated) => {
       expect(isResponseError(error) && error.status).toBe(404);
       // `.unwrap()` resolves to the body alone.
       const { id } = await client
-        .userCreate({ body: { name: 'Ann', email: 'ann@x.com' } })
+        .userCreate({ body: { name: 'Ann', email: 'ann@example.com' } })
         .unwrap();
       expect(await client.userFind({ body: { id } }).unwrap()).toMatchObject({ name: 'Ann' });
     } finally {

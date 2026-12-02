@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { NestjsEndpoints } from 'nestjs-endpoints';
 import request from 'supertest';
 import companyRouter from '../src/company/router';
-import { appWithLog, each, noted, passed } from './order-log';
+import { appWithLog, each, intercepted, noted, passed } from './order-log';
 
 const routers = ['company', 'resources', 'clients'];
 
@@ -36,9 +36,9 @@ describe('the root router of an app, above a tree of routers it finds', () => {
       ...each(routers, 'middleware'),
       ...each(routers, 'guard'),
       'endpoint guard',
-      ...each(routers, 'interceptor before'),
+      ...intercepted.before(routers),
       'guarded handler',
-      ...each(routers.toReversed(), 'interceptor after'),
+      ...intercepted.after(routers),
     ]);
   });
 

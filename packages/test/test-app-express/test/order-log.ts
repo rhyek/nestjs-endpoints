@@ -17,13 +17,28 @@ export const noted = (log: string[], routers: string[], what: string) =>
   log.filter((entry) => each(routers, what).includes(entry));
 
 /**
+ * What each of `routers` notes of its interceptors on the way in, its async interceptor before
+ * its interceptor class, as it lists them, from the outer router in: and on the way back, from
+ * the inner router out.
+ */
+export const intercepted = {
+  before: (routers: string[]) =>
+    routers.flatMap((router) => [`${router} around before`, `${router} interceptor before`]),
+  after: (routers: string[]) =>
+    routers
+      .toReversed()
+      .flatMap((router) => [`${router} interceptor after`, `${router} around after`]),
+};
+
+/**
  * What a request for an endpoint under `routers` passes, from the outer router in, with its
- * handler's note, if it has one, between the interceptors.
+ * handler's note, if it has one, between the interceptors, and then on the way back, from the
+ * inner router out.
  */
 export const passed = (routers: string[], handler?: string) => [
   ...each(routers, 'middleware'),
   ...each(routers, 'guard'),
-  ...each(routers, 'interceptor before'),
+  ...intercepted.before(routers),
   ...(handler === undefined ? [] : [handler]),
-  ...each(routers.toReversed(), 'interceptor after'),
+  ...intercepted.after(routers),
 ];

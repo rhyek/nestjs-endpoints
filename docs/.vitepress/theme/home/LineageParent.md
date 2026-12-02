@@ -7,6 +7,8 @@ import rootRouter from '../router.js';
 
 export default rootRouter.subrouter({
   imports: [DbModule],
-  context: { inject: { db: DbService } },
+  context: {
+    inject: { db: DbService },
+  },
 });
 ```

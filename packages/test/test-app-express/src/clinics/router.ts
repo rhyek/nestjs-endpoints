@@ -1,7 +1,7 @@
 import { Headers } from '@nestjs/common';
 import { decorated, router } from 'nestjs-endpoints';
 import { z } from 'zod';
-import { middleware } from '../shared/ran';
+import { middleware, ran } from '../shared/ran';
 import sharedRouter from '../shared/router';
 import { Tenants } from '../shared/tenants';
 import { ListingGuard, ListingInterceptor } from './checks';
@@ -20,6 +20,12 @@ export default router({
   },
   middleware: [middleware('listing'), { exclude: ['common/items/:itemId/rename'] }],
   guards: [ListingGuard],
-  interceptors: [ListingInterceptor],
+  interceptors: [
+    async ({ context, next }) => {
+      ran.push(`listing around ${context.path.clinicId}`);
+      await next();
+    },
+    ListingInterceptor,
+  ],
   externalRouters: [sharedRouter.register({ baseRoute: 'common' })],
 });

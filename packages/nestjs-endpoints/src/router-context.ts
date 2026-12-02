@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { failure } from './failure';
-import type { InjectOnRequestMap, InjectProvidersMap } from './injections';
+import type { Injected, InjectOnRequestMap, InjectProvidersMap } from './injections';
 
 /**
  * What a router gives every endpoint built with its `query()` and `mutation()`: its own,
@@ -14,6 +14,14 @@ export type RouterContext = {
 };
 
 type Injections = Pick<RouterContext, 'inject' | 'injectOnRequest'>;
+
+/**
+ * What a router's context gives, as a handler and an async interceptor have it: each key of the
+ * two injection maps, and `path` where the router has one.
+ */
+export type GivenContext<Inject, OnRequest, Path> = Injected<Inject> &
+  Injected<OnRequest> &
+  (Path extends z.ZodType ? { path: z.output<Path> } : object);
 
 // A key `Map` may not declare is typed as a message naming it, so the error
 // reads as the cause. `NoInfer` keeps the maps inferred from what they

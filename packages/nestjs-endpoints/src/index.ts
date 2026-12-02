@@ -10,4 +10,5 @@ export { ApiParams, ApiQueries } from './helpers';
 export { setupCodegen } from './codegen/setup';
 export type { ClientOptions, ClientsOption } from './codegen/clients';
 export type { ListedRouter, RegisteredRouter } from './router-options';
+export type { AsyncInterceptor, Register } from './async-interceptor';
 export { NestjsEndpoints, type NestjsEndpointsOptions } from './nestjs-endpoints';

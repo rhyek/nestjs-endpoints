@@ -122,7 +122,7 @@ export async function createInstalledProject(
   ]) {
     await linkPackage(directory, name, 'library');
   }
-  for (const name of [await platformPackage(), 'rxjs', 'typescript', '@types/node']) {
+  for (const name of [await platformPackage(), 'typescript', '@types/node']) {
     await linkPackage(directory, name);
   }
 

@@ -11,37 +11,23 @@ folder: see [File-based routing](./file-based-routing.md). Every option is in th
 [endpoint reference](../reference/endpoint.md).
 
 ```ts twoslash
-// @filename: src/endpoints/orders/create.sample.ts
-// ---cut---
-// src/endpoints/orders/create.endpoint.ts  →  POST /orders/create
+// @filename: src/endpoints/hello.sample.ts
 import { z } from 'zod';
-import { DbService } from '../../db/db.service.js';
-import { orders } from '../../db/schema.js';
 import router from './router.js';
-
-export default router.mutation({
-  input: z.object({
-    productId: z.string(),
-    quantity: z.number().int().min(1),
-  }),
-  output: z.object({
-    id: z.number(),
-    status: z.enum(['pending', 'paid', 'cancelled']),
-  }),
-  inject: { db: DbService },
-  handler: async ({ input, db }) => {
-    const [order] = await db
-      .insert(orders)
-      .values(input)
-      .returning();
-    return order;
-  },
+// ---cut---
+// src/endpoints/hello.endpoint.ts  →  POST /hello
+export default router.query({
+  input: z.object({ name: z.string() }),
+  output: z.string(),
+  handler: ({ input }) => `Hello, ${input.name}!`,
 });
 ```
 
 Use `router.query()` for reads and `router.mutation()` for writes. They serve requests the
 same way; the builder only decides whether the [React Query client](../clients/react-query.md)
 generates a query hook or a mutation hook.
+
+For one endpoint that uses most options at once, see [A full endpoint](./full-endpoint.md).
 
 ## The request
 
@@ -55,24 +41,30 @@ An endpoint reads a request from up to four places, each with its own schema:
 | `input` | The JSON body | `input` |
 
 ```ts twoslash
-// @filename: src/endpoints/orders/list.sample.ts
+// @filename: src/endpoints/orders/by-customer/$customerId.sample.ts
 import { z } from 'zod';
-import { orderSchema } from './order.schema.js';
-import { OrdersService } from './orders.service.js';
+import { orderSchema } from '../order.schema.js';
+import { OrdersService } from '../orders.service.js';
+import router from '../router.js';
 // ---cut---
-// src/endpoints/orders/list.endpoint.ts
-//   →  POST /orders/list?page=2
-import router from './router.js';
-
+// src/endpoints/orders/by-customer/$customerId.endpoint.ts
+//   →  POST /orders/by-customer/:customerId?page=2
 export default router.query({
+  path: z.object({ customerId: z.coerce.number() }),
   query: z.object({ page: z.coerce.number().default(1) }),
+  headers: z.object({ 'x-tenant': z.string() }),
   input: z.object({
     status: z.enum(['pending', 'paid', 'cancelled']).optional(),
   }),
   output: z.array(orderSchema),
   inject: { orders: OrdersService },
-  handler: ({ query, input, orders }) =>
-    orders.list(input.status, query.page),
+  handler: ({ path, query, headers, input, orders }) =>
+    orders.listFor(
+      headers['x-tenant'],
+      path.customerId,
+      input.status,
+      query.page,
+    ),
 });
 ```
 
@@ -92,57 +84,32 @@ An endpoint is a `POST` unless it sets `method` to `'get'`, `'head'`, `'put'`, `
 `'delete'` or `'options'`. Set it only for a caller other than the generated client that needs a
 particular method, such as a health probe or an OAuth callback that must be a `GET`.
 
-- **A `GET` or a `HEAD` takes `query`, not `input`:** its request has no body.
-- **A `HEAD` takes no `output` either:** its response has no body. It answers `200`, or the
-  status an [`HttpCode()`](https://docs.nestjs.com/controllers#status-code) of its `decorators` sets or an HTTP exception its handler throws, and the generated client's `data` is `void`.
-  A `GET` endpoint answers `HEAD` at its own URL already.
+## Responses
 
-## The response
+`output` is the Zod schema of an endpoint's response body. The compiler checks the handler's
+return value against it, the response is parsed with it before it is sent, and the
+[generated clients](../clients/codegen.md) take the response's type from it. Without `output`,
+the response is sent unvalidated and the generated client types it as `unknown`.
 
-`output` is a Zod schema for the response body. See [Responses](./responses.md).
+When a request can come to several outcomes the caller must handle, make `output` a union of
+them. See [Typed result unions](./result-unions.md).
 
-## Descriptions
+### Transforms in output schemas
 
-An endpoint's `summary` and `description`, and the
-[`.describe()`](https://zod.dev/metadata#describe) of its schemas and their fields, describe it
-in the [OpenAPI document](../clients/openapi.md) and in its generated clients:
+An `output` schema with a [`.transform()`](https://zod.dev/api#transform) fails as the app
+starts, since the generated clients can't know what it produces. Use
+[`.overwrite()`](https://zod.dev/v4#overwrite) for a transform that keeps the type, or say what
+it produces with [`.meta()`](https://zod.dev/metadata#meta):
 
 ```ts
-export default router.mutation({
-  summary: 'Place an order',
-  description: 'Places an order, which starts out pending.',
-  input: z.object({
-    productId: z.string(),
-    quantity: z.number().int().describe('How many to order'),
-  }),
-  // …
-});
+// the same type in and out
+z.string().overwrite((value) => value.toUpperCase());
+
+// another type out: say which
+z.date()
+  .transform((date) => date.toISOString())
+  .meta({ type: 'string', format: 'date-time' });
 ```
-
-A client's method shows the endpoint's route, description and summary on hover:
-
-```ts twoslash
-import { createApiClient } from './generated/fetch-client.js';
-const client = createApiClient();
-// ---cut---
-client.orders.create;
-//            ^?
-```
-
-and a field its description, at the call:
-
-```ts twoslash
-import { createApiClient } from './generated/fetch-client.js';
-const client = createApiClient();
-// ---cut---
-await client.orders.create({
-  body: { productId: 'p1', quantity: 2 },
-  //                       ^?
-});
-```
-
-A field's description is also in the React Query client's
-[request schemas](../clients/react-query.md#request-schemas).
 
 ## The handler
 

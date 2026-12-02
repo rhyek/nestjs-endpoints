@@ -202,7 +202,7 @@ namespaces, and a React front end that calls it through the generated React Quer
 - [Why nestjs-endpoints](./why.md): what it replaces, and what it asks of you.
 - [How it fits NestJS](./nestjs.md): what an endpoint is to the rest of a Nest app.
 - [Writing an endpoint](./endpoints.md): `path`, `query`, `headers`, `input`, `output` and the handler.
-- [Routers](./routers.md) and [Router context](./router-context.md): what a folder shares,
+- [Routers](./routers.md): what a folder shares,
   declared once.
 - [Generating clients](../clients/codegen.md): a typed fetch, axios or React Query client.
 - [Recommended architecture](./architecture.md): how to lay an API out with all of it.

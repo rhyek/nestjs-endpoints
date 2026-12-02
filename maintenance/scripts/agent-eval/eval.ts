@@ -403,7 +403,7 @@ const layouts: Record<string, Layout> = {
 
 /**
  * What each setup leaves in the repo besides the layout: `synced` runs the built
- * `nestjs-endpoints skills sync --yes` at the repo's root, which links both skills into
+ * `nestjs-endpoints skills sync --yes` at the repo's root, which links the skill into
  * `.claude/skills` and `.agents/skills`, and `none` has no agent files at all.
  */
 const setups: Record<string, (root: string) => void> = {

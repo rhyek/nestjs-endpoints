@@ -1257,6 +1257,51 @@ describe('what invoke() takes', () => {
   });
 });
 
+describe('an endpoint whose response has no body', () => {
+  // What a handler returns is refused where a response has no body for it: the cast stands
+  // for a handler the compiler did not check.
+  test('fails a call whose handler returns a value, for a HEAD endpoint', async () => {
+    const cls = root.query({
+      route: 'no-body/head',
+      method: 'head',
+      handler: (() => ({ found: true })) as never,
+    });
+    await expect(new cls().invoke()).rejects.toThrow(
+      /^nestjs-endpoints: .*endpoint-fn\.spec\.ts: its handler returned a value, and a HEAD response has no body\. Return nothing, or give the endpoint another `method`\.$/,
+    );
+  });
+
+  test.each([204, 205])('fails a call whose handler returns a value, for a %i', async (status) => {
+    const cls = root.mutation({
+      route: `no-body/status-${status}`,
+      decorators: [HttpCode(status)],
+      handler: () => ({ deleted: true }),
+    });
+    await expect(new cls().invoke()).rejects.toThrow(
+      new RegExp(
+        `^nestjs-endpoints: .*endpoint-fn\\.spec\\.ts: its handler returned a value, and a ` +
+          `response of status ${status} has no body\\. Return nothing, or set another status\\.$`,
+      ),
+    );
+  });
+
+  test('takes a handler that returns nothing, or a promise of nothing', async () => {
+    const head = root.query({ route: 'no-body/ok', method: 'head', handler: () => undefined });
+    const empty = root.mutation({
+      route: 'no-body/ok-204',
+      decorators: [HttpCode(204)],
+      handler: async () => {},
+    });
+    await expect(new head().invoke()).resolves.toBeUndefined();
+    await expect(new empty().invoke()).resolves.toBeUndefined();
+  });
+
+  test('a value is not refused for a null a handler returns where a body is sent', async () => {
+    const cls = root.mutation({ route: 'no-body/null', handler: () => null });
+    await expect(new cls().invoke()).resolves.toBeNull();
+  });
+});
+
 describe("an endpoint's response", () => {
   test('is sent through the HTTP adapter of the app that made it, which `this` does not show', async () => {
     const Sent = root.mutation({

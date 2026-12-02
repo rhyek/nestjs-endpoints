@@ -10,6 +10,8 @@ import {
   Logger,
   Module,
   type NestInterceptor,
+  ParseIntPipe,
+  Query,
   Req,
   Scope,
   UseGuards,
@@ -125,7 +127,7 @@ describe('the errors of a router name the call that made it', () => {
   });
 
   test('middleware options anywhere but last', () => {
-    const fn = () => {};
+    const fn = (_req: unknown, _res: unknown, next: () => void) => next();
     expect(() => router({ middleware: [{ exclude: ['a'] }, fn] as never })).toThrow(
       "a router's `middleware` takes its options object last.",
     );
@@ -236,6 +238,52 @@ describe("a router's providers and imports, for the routers under it", () => {
     });
     await (await start((await t.load('child/router.ts')).default)).close();
     expect(calls).toEqual(['pool init', 'pool destroy']);
+  });
+});
+
+describe("a router's async interceptors, and the pipes of what its context takes from a request", () => {
+  const withPage = (pipe: unknown, interceptors: unknown[]) => ({
+    'router.ts': {
+      router: {
+        context: { injectOnRequest: { page: decorated(Query('page', pipe as never)) } },
+        interceptors,
+      },
+    },
+    'list.endpoint.ts': { query: { handler: () => null } },
+  });
+  const around = async ({ next }: { next: () => Promise<unknown> }) => {
+    await next();
+  };
+
+  test('refuse a pipe given as a class as the router loads, naming its key and the fix', async () => {
+    const t = await tree(withPage(ParseIntPipe, [around]));
+    await expect((await t.load('router.ts')).default).rejects.toThrow(
+      `${named(t, 'router.ts')}: \`context.injectOnRequest.page\` has a pipe given as a class, ` +
+        'ParseIntPipe',
+    );
+    await expect((await t.load('router.ts')).default).rejects.toThrow(
+      'Pass an instance: `new ParseIntPipe()`.',
+    );
+  });
+
+  test('refuse one a router above it was given, in the subrouter that has the async interceptor', async () => {
+    const t = await tree({
+      'router.ts': {
+        router: { context: { injectOnRequest: { page: decorated(Query('page', ParseIntPipe)) } } },
+      },
+      'under/router.ts': { subrouter: { interceptors: [around] } },
+      'under/list.endpoint.ts': { query: { handler: () => null } },
+    });
+    await expect((await t.load('under/router.ts')).default).rejects.toThrow(
+      `${named(t, 'under/router.ts')}: \`context.injectOnRequest.page\` has a pipe given as a class`,
+    );
+  });
+
+  test('take a pipe given as an instance, and one given as a class where the router has none', async () => {
+    const instance = await tree(withPage(new ParseIntPipe(), [around]));
+    await expect((await instance.load('router.ts')).default).resolves.toBeDefined();
+    const none = await tree(withPage(ParseIntPipe, []));
+    await expect((await none.load('router.ts')).default).resolves.toBeDefined();
   });
 });
 

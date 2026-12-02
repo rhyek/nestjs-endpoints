@@ -79,7 +79,7 @@ In the diagrams below, <Owner parent>parent</Owner> is the parent router,
 
 ## Context and providers {#context}
 
-The handler receives what every router above it declares in [`context`](./router-context.md):
+The handler receives what every router above it declares in [`context`](./routers.md#router-context):
 
 | In the handler | Declared by |
 | --- | --- |
@@ -168,11 +168,13 @@ A request for the endpoint passes each one once, from the outer router in:
 </FlowPair>
 
 An endpoint's own [`interceptors`](../reference/endpoint.md#options) run after those of its
-routers too.
+routers too. An [async interceptor](./async-interceptors.md) runs where its router's
+`interceptors` lists it.
 
 ## Middleware {#middleware}
 
-Middleware runs first, before any guard, from the outer router in:
+A NestMiddleware class, and a `(req, res, next)` function, run first, before any guard, from
+the outer router in:
 
 <FlowPair>
 <FlowLane>
@@ -192,6 +194,10 @@ Middleware runs first, before any guard, from the outer router in:
 Each provider, guard and interceptor of a router is one instance, for every endpoint and
 router under it: `ParentGuard` is made once, with what <Owner parent>parent</Owner> provides
 and imports.
+
+A router's [async interceptors](./async-interceptors.md) are given the providers of its own
+router: where a subrouter gives another provider under the same `context` key, each router's
+function has its own router's.
 
 A subrouter that lists one again has an instance of its own. So does an endpoint, for a
 guard or an interceptor. Both instances run, the parent's first:

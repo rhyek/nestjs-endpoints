@@ -165,6 +165,48 @@ describe('a router another lists in `externalRouters`', () => {
     expect(await app.get(ping, { strict: false }).invoke()).toMatchObject({ now: 7 });
   });
 
+  test("has an endpoint's own async interceptors built again with what that router gives", async () => {
+    const { t, lib } = await library(
+      {},
+      {
+        'lib/timed.endpoint.ts': {
+          query: {
+            route: 'timed',
+            interceptors: [async ({ next }: { next: () => Promise<unknown> }) => next()],
+            handler: () => null,
+          },
+        },
+      },
+    );
+    const timed = await t.endpoint('lib/timed.endpoint.ts');
+    /** The endpoint's async interceptor as its last setup made it, and what it injects. */
+    const host = () => {
+      const handler = (timed.prototype as { handler: object }).handler;
+      const [first] = Reflect.getMetadata(INTERCEPTORS_METADATA, handler) as {
+        name: string;
+      }[];
+      const injected = (Reflect.getMetadata(PROPERTY_DEPS_METADATA, first!) ?? []) as {
+        key: string;
+      }[];
+      return { host: first, injected: injected.map((d) => d.key) };
+    };
+    // Set up as the spec imports its file, with its router's own context: nothing to inject.
+    const before = host();
+    expect(before.host!.name).toMatch(/^AsyncInterceptors\(.*timed\.endpoint\.ts\)$/);
+    expect(before.injected).toEqual([]);
+    const { above } = await appRouter({
+      providers: [Clock],
+      context: { inject: { clock: Clock } },
+      externalRouters: [lib],
+    });
+    await above;
+    // Then again as its router loads under the one that lists it: a host of its own, given the
+    // provider that router gives.
+    const after = host();
+    expect(after.host).not.toBe(before.host);
+    expect(after.injected).toEqual(['context:clock']);
+  });
+
   test('has NestJS inject each name once, whichever router gives it', async () => {
     const { lib, ping } = await library({
       context: {
@@ -440,6 +482,64 @@ describe('a router another lists in `externalRouters`', () => {
     await lib;
     expect(() => router({ externalRouters: [lib] })).toThrow(
       /router-routers\.spec\.ts lists the router of .*lib[/\\]router\.ts in `externalRouters`, which has loaded already: where it is, and what its endpoints are given, are settled as it loads\./,
+    );
+  });
+
+  describe('one of whose subrouters has loaded already, as a test loads one by itself', () => {
+    const subrouterLoaded = async () => {
+      const made = await library(
+        {},
+        {
+          'lib/under/router.ts': { subrouter: {} },
+          'lib/under/list.endpoint.ts': { query: { handler: () => null } },
+        },
+      );
+      // Its parent, the library's router, has not loaded.
+      await (
+        await made.t.load('lib/under/router.ts')
+      ).default;
+      return made;
+    };
+    const refusal =
+      /router-routers\.spec\.ts lists the router of .*lib[/\\]router\.ts in `externalRouters`, and .*lib[/\\]under[/\\]router\.ts, a router under it, has loaded already: what its endpoints are given, and the guards and interceptors that run for them, were settled as it loaded, without those of this router\. List the router before an app loads a router under it\./;
+
+    test.each([
+      ['a context', { providers: [Clock], context: { inject: { clock: Clock } } }],
+      ['a guard', { guards: [AboveGuard] }],
+      [
+        'an interceptor',
+        { interceptors: [{ intercept: (_: unknown, next: any) => next.handle() }] },
+      ],
+      ['an async interceptor', { interceptors: [({ next }: { next: () => unknown }) => next()] }],
+    ])(
+      'is refused by a router that gives its endpoints %s, which that subrouter would be without',
+      async (_, gives) => {
+        const { lib } = await subrouterLoaded();
+        expect(() => router({ ...gives, externalRouters: [lib] })).toThrow(refusal);
+      },
+    );
+
+    test('is listed by a router that gives its endpoints nothing', async () => {
+      const { lib } = await subrouterLoaded();
+      expect(() =>
+        router({ providers: [Clock], namespace: 'api', externalRouters: [lib] }),
+      ).not.toThrow();
+    });
+
+    test('is refused by a subrouter of a router that gives them something, too', async () => {
+      const { lib } = await subrouterLoaded();
+      const parent = router({ guards: [AboveGuard] });
+      expect(() => parent.subrouter({ externalRouters: [lib] })).toThrow(refusal);
+    });
+  });
+
+  test('that lists a router which has loaded already is refused by a router that gives something, naming that one', async () => {
+    const { lib } = await library();
+    const { above: middle } = await appRouter({ baseRoute: 'middle', externalRouters: [lib] });
+    // The library's router, by itself: the router that lists it has not loaded.
+    await lib;
+    expect(() => router({ guards: [AboveGuard], externalRouters: [middle] })).toThrow(
+      /lists the router of .*app[/\\]router\.ts in `externalRouters`, and .*lib[/\\]router\.ts, a router under it, has loaded already/,
     );
   });
 

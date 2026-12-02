@@ -35,6 +35,7 @@ describe('the state the copies of the package share', () => {
       'MountedEndpoint',
       'TopLevelRouter',
       'descriptions',
+      'nullBodies',
       'router',
       'routerFolders',
       'setups',
@@ -258,6 +259,7 @@ describe('what a copy reads of what another wrote', () => {
     expect(Object.keys(handle(basicRouter)!).sort()).toEqual([
       'file',
       'listedBy',
+      'loaded',
       'parent',
       'placedUnder',
       'site',

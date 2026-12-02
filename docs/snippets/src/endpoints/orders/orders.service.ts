@@ -7,6 +7,8 @@ export type Order = {
   productId: string;
   quantity: number;
   notes?: string;
+  tenant?: string;
+  customerId?: number;
   status: OrderStatus;
   total: number;
 };
@@ -28,6 +30,21 @@ export class OrdersService {
 
   list(status: OrderStatus | undefined, page: number): Order[] {
     const matching = this.orders.filter((order) => !status || order.status === status);
+    return matching.slice((page - 1) * 20, page * 20);
+  }
+
+  listFor(
+    tenant: string,
+    customerId: number,
+    status: OrderStatus | undefined,
+    page: number,
+  ): Order[] {
+    const matching = this.orders.filter(
+      (order) =>
+        order.tenant === tenant &&
+        order.customerId === customerId &&
+        (!status || order.status === status),
+    );
     return matching.slice((page - 1) * 20, page * 20);
   }
 

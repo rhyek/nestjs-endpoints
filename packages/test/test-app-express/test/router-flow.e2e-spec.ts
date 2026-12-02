@@ -33,11 +33,15 @@ describe('a router, its subrouter and an endpoint under that one', () => {
       'squads guard',
       'squad guard',
       'invite guard',
+      'squads around before',
       'squads interceptor before',
+      'squad around before',
       'squad interceptor before',
       'invite handler',
       'squad interceptor after',
+      'squad around after',
       'squads interceptor after',
+      'squads around after',
     ]);
   });
 

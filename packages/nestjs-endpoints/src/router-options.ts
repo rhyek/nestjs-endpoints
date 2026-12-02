@@ -1,5 +1,6 @@
 import type { DynamicModule, ModuleMetadata } from '@nestjs/common';
 import type { z } from 'zod';
+import type { AsyncInterceptor } from './async-interceptor';
 import { failure } from './failure';
 import type { InjectOnRequestMap, InjectProvidersMap } from './injections';
 import {
@@ -11,6 +12,7 @@ import {
 import {
   assertOneMapPerKey,
   assertPlainPath,
+  type GivenContext,
   type RouterContext,
   type WithoutKeys,
 } from './router-context';
@@ -73,6 +75,8 @@ export type RouterOptions<
   RouterInject extends InjectProvidersMap,
   RouterInjectOnRequest extends InjectOnRequestMap,
   RouterPath extends z.ZodObject | undefined,
+  // What its async interceptors are given: its context, over that of the routers above it.
+  Context = GivenContext<RouterInject, RouterInjectOnRequest, RouterPath>,
 > = {
   /**
    * The path every URL of this router is under.
@@ -134,9 +138,21 @@ export type RouterOptions<
   middleware?: RouterMiddlewareList;
   /**
    * Interceptors to apply (controller-scoped) to each endpoint of this
-   * router and of the routers under it.
+   * router and of the routers under it, in the order they run. Each is a
+   * NestJS interceptor, or an async function,
+   * `async ({ context, req, res, next }) => {}`, which runs code before
+   * and after the rest of the request, around `await next()`, with what
+   * the router gives its endpoints. What a function returns replaces the
+   * response; returning nothing leaves it the endpoint's.
+   *
+   * @example
+   *   interceptors: [
+   *     async ({ context, next }) => {
+   *       await context.db.transaction(() => next());
+   *     },
+   *   ]
    */
-  interceptors?: Interceptor[];
+  interceptors?: (Interceptor | AsyncInterceptor<NoInfer<Context>>)[];
   /**
    * Guards to apply (controller-scoped) to each endpoint of this router
    * and of the routers under it.

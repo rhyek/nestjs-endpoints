@@ -3,7 +3,7 @@ paths:
   - "CHANGELOG.md"
   - "README.md"
   - "docs/**"
-  - "packages/nestjs-endpoints/docs/**"
+  - "packages/nestjs-endpoints/agent-skills/**"
   - "examples/**/README.md"
 ---
 
@@ -14,7 +14,7 @@ builds an app with nestjs-endpoints.** Never add an item that only a maintainer 
 would care about.
 
 This covers `CHANGELOG.md`, `README.md`, everything under `docs/` (the public documentation site),
-the skills the package ships (`packages/nestjs-endpoints/agent-skills/*/SKILL.md`) and the examples' READMEs. Maintainers' notes, including Superpowers' specs and plans, live in
+the skills the package ships (`packages/nestjs-endpoints/agent-skills/*/SKILL.md`) and the examples' READMEs. Maintainers' notes live in
 `maintenance/docs/`, which this rule does not cover.
 
 ## Only what a user acts on

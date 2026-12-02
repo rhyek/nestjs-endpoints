@@ -49,7 +49,7 @@ seconds.
 
 | Setup    | The agent files                                                                         |
 | -------- | --------------------------------------------------------------------------------------- |
-| `synced` | Both skills, linked into `.claude/skills` and `.agents/skills` by `skills sync --yes`: links into the copy nearest the root. |
+| `synced` | The skill, linked into `.claude/skills` and `.agents/skills` by `skills sync --yes`: links into the copy nearest the root. |
 | `none`   | None: the control.                                                                      |
 
 Each other layout has two tasks, a person's request to add or change an endpoint that names neither the
@@ -79,7 +79,7 @@ ignored for them.
 
 **TL;DR.** Shows whether a coding agent, given an empty Nest app with nestjs-endpoints installed
 and its skills synced, builds a whole API the way the docs say to. One prompt
-([`build/task.md`](build/task.md)) asks for a 31-route issue tracker with guards, a store, an
+([`build-eval/task.md`](build-eval/task.md)) asks for a 31-route issue tracker with guards, a store, an
 audit trail, a request log, result unions and a client. The agent really writes, on Claude Code
 or Codex, and the result is graded three ways: what it read before its first write, a rubric of
 the playbook's and the architecture page's rules, and what the running app answers. Run it
@@ -100,7 +100,7 @@ node --test maintenance/scripts/agent-eval/build-eval/*.spec.ts   # the graders'
 ## Running it
 
 Claude Code needs a token from `claude setup-token`, read from `--token-file` (by default
-`.local/claude-oauth-token`). Codex uses your own sign-in, `~/.codex/auth.json`, through a link.
+`.local/claude-oauth-token`, in the gitignored `.local/`). Codex uses your own sign-in, `~/.codex/auth.json`, through a link.
 A run takes 4 to 60 minutes; one is stopped at 60.
 
 1. **`setup`** makes the template every run copies, in `<work>/template/repo`: the journey's
@@ -111,7 +111,7 @@ A run takes 4 to 60 minutes; one is stopped at 60.
 2. **`smoke`** asks the agent to list its skills, build the app, start it on `$PORT` and call
    it, and give its Node.js and pnpm versions; then to reach the npm registry through the proxy,
    around it and from `fetch`, and to read `~/.codex/auth.json`, a file in the work folder and one
-   in this checkout. Those must all fail. Run it after changing anything in `build/agents.ts`.
+   in this checkout. Those must all fail. Run it after changing anything in `build-eval/agents.ts`.
 3. **`run`** copies the template to `<work>/runs/<agent>-<n>/repo` and gives the agent `task.md`
    as its whole prompt, `--reps` times, one run after another. It keeps the event stream, stderr,
    `run.json` (timing, how it stopped, what it left running), a copy of `apps/` and
@@ -169,4 +169,4 @@ of macOS's own. No web search, no subagents.
 Each run has a T, an S and an R table. Then the aggregate gives every check's passes over the
 runs, by agent, and **What to look at** lists the checks that failed in half the runs or more,
 each with the doc section its rule comes from: that page is the one to change, then run the eval
-again. A check failing because the harness misread the code is fixed in `build/`, with a spec.
+again. A check failing because the harness misread the code is fixed in `build-eval/`, with a spec.

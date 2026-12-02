@@ -14,15 +14,23 @@
     </FlowLane>
 
   The steps are numbered through the whole lane, from 1, or from `start` where a lane goes on
-  from the one beside it. All of it is the component's content, so the Markdown copy of a page
+  from the one beside it. `narrow` centres a lane that stands alone, at the width of its steps, with no title and an
+  arrow down its left side, from the first step to the last. A phase whose name is in `<mark>`
+  is highlighted: what the page is about, among the rest.
+  All of it is the component's content, so the Markdown copy of a page
   (llms.txt) keeps it as the lists it is written as.
 -->
 <script setup>
-defineProps({ start: { type: Number, default: 1 } });
+defineProps({
+  start: { type: Number, default: 1 },
+  narrow: { type: Boolean, default: false },
+});
 </script>
 
 <template>
-  <section class="lane" :style="{ counterReset: `step ${start - 1}` }"><slot /></section>
+  <section class="lane" :class="{ narrow }" :style="{ counterReset: `step ${start - 1}` }">
+    <slot />
+  </section>
 </template>
 
 <style scoped>
@@ -31,6 +39,36 @@ defineProps({ start: { type: Number, default: 1 } });
   border: 1px solid var(--vp-c-divider);
   border-radius: 12px;
   background: var(--vp-c-bg-soft);
+}
+
+.lane.narrow {
+  position: relative;
+  max-width: 320px;
+  margin: 16px auto;
+  padding-left: 40px;
+}
+
+/* The arrow: a line from the top, and its head at the bottom. */
+.lane.narrow::before,
+.lane.narrow::after {
+  content: '';
+  position: absolute;
+  left: 18px;
+}
+
+.lane.narrow::before {
+  top: 18px;
+  bottom: 24px;
+  width: 2px;
+  background: var(--vp-c-text-3);
+}
+
+.lane.narrow::after {
+  bottom: 16px;
+  margin-left: -5px;
+  border-top: 9px solid var(--vp-c-text-3);
+  border-right: 6px solid transparent;
+  border-left: 6px solid transparent;
 }
 
 /* The title. */
@@ -125,6 +163,27 @@ defineProps({ start: { type: Number, default: 1 } });
   padding: 0;
   background: none;
   font-size: 13px;
+  color: var(--vp-c-text-1);
+}
+
+/* A highlighted phase: its name in `<mark>`. A band in the green of `Owner.vue`'s child router, not
+   the accent, which reads as a warning here. A tinted band, not a box, so the steps keep
+   their place in the lane. */
+.lane :deep(> ul > li:has(> mark)) {
+  margin-right: -8px;
+  margin-left: -10px;
+  padding: 6px 8px 8px 10px;
+  border-radius: 8px;
+  background: var(--vp-c-green-soft);
+}
+
+.lane :deep(> ul > li > mark) {
+  background: none;
+  color: var(--vp-c-green-1);
+}
+
+.lane :deep(> ul > li:has(> mark) ol > li),
+.lane :deep(> ul > li:has(> mark) ol code) {
   color: var(--vp-c-text-1);
 }
 

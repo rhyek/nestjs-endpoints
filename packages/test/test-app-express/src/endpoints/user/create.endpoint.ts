@@ -22,7 +22,7 @@ export default router.mutation({
         if (input.name === 'error') {
           ctx.addIssue({
             code: 'custom',
-            message: 'The name triggered me',
+            message: 'This name is not allowed',
             path: ['name'],
           });
         }

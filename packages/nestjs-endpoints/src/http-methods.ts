@@ -38,3 +38,8 @@ export type HttpMethod = keyof typeof httpMethods;
 
 /** The success statuses whose response has no body, whatever the method. */
 export const STATUSES_WITHOUT_BODY: ReadonlySet<number> = new Set([204, 205]);
+
+/** Whether a response of `method` and `status` has a body: not a HEAD's, nor a `204` or `205`. */
+export function responseHasBody(method: HttpMethod, status: number): boolean {
+  return httpMethods[method].responseBody && !STATUSES_WITHOUT_BODY.has(status);
+}

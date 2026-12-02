@@ -61,6 +61,16 @@ export default router.mutation({
   handler: ({ input }) => ({ address: { country: 'GT', ...input.address } }),
 });
 `,
+  // Answers \`null\`, which the app's copy of the package is told of by the library's.
+  'libs/shared-backend/endpoints/zero.endpoint.ts': `import { z } from 'zod';
+import router from './router.ts';
+
+export default router.query({
+  method: 'get',
+  output: z.object({ count: z.number() }).nullable(),
+  handler: () => null,
+});
+`,
   'libs/shared-backend/index.ts': `export { default as sharedRouter } from './endpoints/router.ts';
 export { router as libraryRouter } from 'nestjs-endpoints';
 `,
@@ -118,7 +128,14 @@ export default router({
     },
   ],
   guards: [RootGuard],
-  interceptors: [RootInterceptor],
+  interceptors: [
+    RootInterceptor,
+    // Around the rest of the request: what an endpoint answered, of the library's too.
+    async ({ next }: { next: () => Promise<unknown> }) => {
+      const answered = await next();
+      ran.push(answered === null ? 'around null' : 'around');
+    },
+  ],
   context: {
     inject: { db: PgDb },
     injectOnRequest: { user: decorated<AppUser>(CurrentUser()) },
@@ -230,7 +247,7 @@ describe("an app with a router a library made with the library's own copy of the
   }
 
   const whoami = { user: 'ada', rows: ['pg: select 1'] };
-  const rootRan = ['middleware', 'guard', 'interceptor'];
+  const rootRan = ['middleware', 'guard', 'interceptor', 'around'];
 
   test("serves the library's endpoints under its own router, with what that router gives", async () => {
     const { ranFor, ...rest } = await served(['/api/own', '/api/shared/whoami', '/shared/whoami']);
@@ -244,6 +261,17 @@ describe("an app with a router a library made with the library's own copy of the
       '/api/shared/whoami': rootRan,
       '/shared/whoami': [],
     });
+  });
+
+  test("gives the app's async interceptor the null an endpoint of the library answers", async () => {
+    const { replies, ranFor } = await served(['/api/shared/zero']);
+    expect(replies).toEqual({ '/api/shared/zero': null });
+    expect(ranFor['/api/shared/zero']).toEqual([
+      'middleware',
+      'guard',
+      'interceptor',
+      'around null',
+    ]);
   });
 
   test('serves them at the base path the library reads from the environment', async () => {

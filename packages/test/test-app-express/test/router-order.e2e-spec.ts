@@ -35,8 +35,10 @@ describe('the routers of a tree, and what applies to their requests, run from th
     expect(log).toEqual([
       'company middleware',
       'company guard',
+      'company around before',
       'company interceptor before',
       'company interceptor after',
+      'company around after',
     ]);
     log.length = 0;
     await request(app.getHttpServer()).post('/company/resources/info').expect(200);

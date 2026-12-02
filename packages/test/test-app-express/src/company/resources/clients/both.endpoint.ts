@@ -1,9 +1,9 @@
 import { UseGuards, UseInterceptors } from '@nestjs/common';
-import { recording } from '../../order';
+import { recordingOfEndpoint } from '../../order';
 import router from './router';
 
-const option = recording('option');
-const decorator = recording('decorator');
+const option = recordingOfEndpoint('option');
+const decorator = recordingOfEndpoint('decorator');
 
 // Guards and interceptors in `guards` and `interceptors`, and more through `decorators`.
 export default router.query({

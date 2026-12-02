@@ -1,12 +1,11 @@
-// This repository's local ports. Its block in ~/Dev/reserved_port_ranges.txt is 22500-22549.
+// This repository's local ports: the block 22500-22549.
 //
 // Every port the repository listens on is in PORTS, by name, and everything else reads it from
 // there: `port(name)` in TypeScript, `node scripts/port.ts <name>` in a package.json script.
 //
-// A managed worktree (~/Dev/synced-utils/docs/git-workflow.md) has a block of its own, so that two
-// checkouts can run the same suite at once. The `.env.worktree` at its root says how far that block
-// sits from this repository's. The main checkout has no such file, and its ports are the block's
-// own.
+// A git worktree can have a block of its own, so that two checkouts can run the same suite at
+// once. The `.env.worktree` at its root says how far that block sits from this repository's. The
+// main checkout has no such file, and its ports are the block's own.
 import fs from 'node:fs';
 import net from 'node:net';
 
@@ -26,7 +25,7 @@ export const PORTS = {
   'dev-api': 22521,
   // The documentation site's dev and preview servers.
   docs: 22530,
-  // The build eval (maintenance/scripts/agent-eval/build): the API it probes once an agent is done,
+  // The build eval (maintenance/scripts/agent-eval/build-eval): the API it probes once an agent is done,
   // and the `PORT` each agent's own run of the app gets, one per run at a time.
   'agent-eval-api': 22540,
   'agent-eval-run-1': 22541,

@@ -10,6 +10,7 @@ import {
 import { ApplicationConfig, HttpAdapterHost, ModulesContainer } from '@nestjs/core';
 import type { z } from 'zod';
 import { topLevelRouterProviders, watching } from './app-root';
+import { interceptorsOf } from './async-interceptor';
 import { type EndpointBuilders, routerBuilders } from './endpoint-builders';
 import { failure } from './failure';
 import { getCallsite } from './helpers';
@@ -25,6 +26,8 @@ import {
 import { LazyPromise } from './lazy-promise';
 import { appRoutes, warnOfRouteOrder } from './names-beside';
 import {
+  type GivenContext,
+  isEmptyContext,
   mergeContext,
   type MergedPath,
   type Overriding,
@@ -119,7 +122,9 @@ export type EndpointRouterOptions<
   // As `router()` has them when the router declares none.
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   Methods = {},
-> = RouterOptions<RouterInject, RouterInjectOnRequest, RouterPath> &
+  // What its async interceptors are given: its context, over that of the routers above it.
+  Context = GivenContext<RouterInject, RouterInjectOnRequest, RouterPath>,
+> = RouterOptions<RouterInject, RouterInjectOnRequest, RouterPath, Context> &
   DescribesNamespace & {
     /**
      * Providers to inject into the router's own instance: on `this` in
@@ -144,7 +149,7 @@ type Expecting<Expects extends InjectOnRequestMap> = {
   expects?: Expects;
 };
 
-type AnyRouterOptions = EndpointRouterOptions<any, any, any, any, any, any> & Expecting<any>;
+type AnyRouterOptions = EndpointRouterOptions<any, any, any, any, any, any, any> & Expecting<any>;
 
 /**
  * What `router()` and `subrouter()` return: the module a router file exports by default,
@@ -198,7 +203,12 @@ export type EndpointRouter<
         ChildPath,
         Inject,
         Properties,
-        Methods
+        Methods,
+        GivenContext<
+          Overriding<RouterInject, ChildInject, ChildInjectOnRequest>,
+          Overriding<RouterInjectOnRequest, ChildInjectOnRequest, ChildInject>,
+          MergedPath<RouterPath, ChildPath>
+        >
       >,
     ) => EndpointRouter<
       // `Extract` only tells the compiler what each merge is, while generic.
@@ -219,6 +229,13 @@ type Router = {
   file: string;
   /** Where in its file it is made, `line:column`: it tells the routers one file makes apart. */
   site: string;
+  /** The routers made with its `subrouter()`, each by what tells it, as each is made. */
+  subrouters: RouterHandle[];
+  /**
+   * Whether it gives the endpoints under it anything that is settled as their router loads: a
+   * context, a guard or an interceptor, of its own or of its parents.
+   */
+  gives: () => boolean;
   /**
    * What it gives its endpoints: its own, over that of the router above it. Read when it is
    * needed, as a router that lists this one in `externalRouters` may be made after it.
@@ -375,13 +392,23 @@ function createLazily(
     listed: listedRouters(at, options?.externalRouters),
   };
   const own = ownContext(made.at, options);
+  const subrouters: RouterHandle[] = [];
   // The router that lists this one in `externalRouters`, once one does.
   let listedBy: Above | undefined;
   const above = () => parent ?? listedBy;
   // Its context, for the one the router above it had when it was read last.
   let given: { above: RouterContext | undefined; context: RouterContext } | undefined;
+  const middleware = parseMiddleware(options?.middleware);
+  // Its async interceptors, each run of them one interceptor of NestJS's in their place.
+  const { interceptors, settle: settleInterceptors } = interceptorsOf(
+    callsiteFile,
+    options?.interceptors,
+  );
   // Its guards and interceptors are among its providers: one instance of each.
-  const { lineage: ownLineage, providers: checks } = lineageOf(options);
+  const { lineage: ownLineage, providers: checks } = lineageOf({
+    guards: options?.guards,
+    interceptors,
+  });
   const providers = sharedProviders(
     callsiteFile,
     { imports: options?.imports, providers: [...(options?.providers ?? []), ...checks] },
@@ -392,10 +419,15 @@ function createLazily(
   if (checks.length) {
     providers.wanted = true;
   }
-  const instance = routerInstance(made, providers);
+  const instance = routerInstance(made, providers, middleware);
   const router: Router = {
     file: callsiteFile,
     site,
+    subrouters,
+    gives: () =>
+      !isEmptyContext(own) ||
+      [options?.guards, options?.interceptors].some((given) => (given?.length ?? 0) > 0) ||
+      (parent?.gives() ?? false),
     get context() {
       const aboveContext = above()?.context;
       if (!given || given.above !== aboveContext) {
@@ -406,6 +438,9 @@ function createLazily(
     providers,
     get lineage() {
       const aboveLineage = above()?.lineage ?? NO_LINEAGE;
+      // Its async interceptors are given what the router gives its endpoints, as that is by
+      // now: a router an app never loads is read here by the routers under it.
+      settleInterceptors(router.context);
       return {
         guards: [...aboveLineage.guards, ...ownLineage.guards],
         interceptors: [...aboveLineage.interceptors, ...ownLineage.interceptors],
@@ -418,6 +453,12 @@ function createLazily(
     file: callsiteFile,
     site,
     parent: parent?.file,
+    loaded: () =>
+      loading
+        ? callsiteFile
+        : [...subrouters, ...made.listed.map((listed) => listed.handle)]
+            .map((under) => under.loaded())
+            .find((file) => file !== undefined),
     listedBy: (lister) => {
       if (loading) {
         throw failure(
@@ -467,6 +508,18 @@ function createLazily(
     },
   };
   for (const listed of made.listed) {
+    // A router under the one it lists that loaded by itself, as a test loads one, has what the
+    // routers above it gave it then. What this one gives would not reach its endpoints.
+    const under = listed.handle.loaded();
+    if (under !== undefined && under !== listed.handle.file && router.gives()) {
+      throw failure(
+        `${shownSource(callsiteFile)} lists the router of ${shownSource(listed.handle.file)} in ` +
+          `\`externalRouters\`, and ${shownSource(under)}, a router under it, has loaded ` +
+          'already: what its endpoints are given, and the guards and interceptors that run for ' +
+          'them, were settled as it loaded, without those of this router. List the router ' +
+          'before an app loads a router under it.',
+      );
+    }
     listed.handle.listedBy(router);
   }
   if (made.listed.length > 0) {
@@ -478,6 +531,7 @@ function createLazily(
     loading = true;
     return registerRouter(made, router);
   };
+  parent?.subrouters.push(handle);
   return asRouter(new LazyPromise(load), router, handle);
 }
 
@@ -500,7 +554,11 @@ function movedFrom(
 }
 
 /** A router's instance, for the router `made` describes. */
-function routerInstance(made: MadeWith, providers: SharedProviders): RouterInstance {
+function routerInstance(
+  made: MadeWith,
+  providers: SharedProviders,
+  ownMiddleware: ReturnType<typeof parseMiddleware>,
+): RouterInstance {
   const { file, site, at, options, parent } = made;
   const members = declaredMembers(options ?? {}, {
     at,
@@ -509,7 +567,6 @@ function routerInstance(made: MadeWith, providers: SharedProviders): RouterInsta
     own: ['configure'],
   });
   const order = orderModule(parent ? [parent.instance.order] : []);
-  const ownMiddleware = parseMiddleware(options?.middleware);
   let module: DynamicModule | undefined;
   let registered: RouterPlace | undefined;
   // What a router under it was given before this one registered.
@@ -612,7 +669,8 @@ export function router<
     RouterPath,
     Inject,
     Properties,
-    Methods
+    Methods,
+    GivenContext<RouterInject, Overriding<Expects, RouterInjectOnRequest, RouterInject>, RouterPath>
   > &
     Expecting<Expects>,
 ): EndpointRouter<

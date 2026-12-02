@@ -571,7 +571,7 @@ test("names the response of an endpoint's success status as its output, whatever
       route: '/gone/:id',
       method: 'head',
       decorators: [HttpCode(204)],
-      handler: () => null,
+      handler: () => undefined,
     }),
   ]);
   await generateClient({

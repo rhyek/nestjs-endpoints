@@ -2,7 +2,7 @@
 description: Answer with one of several kinds of result, with a Zod discriminated union as an endpoint's output, and branch on it in a generated client and in React Query.
 ---
 
-# Result unions
+# Typed result unions
 
 An endpoint has one `output` schema. When a request can come to several outcomes the caller
 must handle, make that schema a
@@ -10,18 +10,14 @@ must handle, make that schema a
 each tagged by the same key. The handler returns one of them, and the client branches on the
 tag, with each branch typed.
 
-A paid order can't be cancelled, only refunded. Cancelling one is an outcome the caller acts on,
-not a failure of the request:
-
 ```ts twoslash
 // @filename: src/endpoints/orders/$orderId.cancel.sample.ts
 import { z } from 'zod';
 import { orderSchema } from './order.schema.js';
 import { OrdersService } from './orders.service.js';
+import router from './router.js';
 // ---cut---
 // src/endpoints/orders/$orderId.cancel.endpoint.ts
-import router from './router.js';
-
 export default router.mutation({
   path: z.object({ orderId: z.coerce.number() }),
   output: z.discriminatedUnion('result', [

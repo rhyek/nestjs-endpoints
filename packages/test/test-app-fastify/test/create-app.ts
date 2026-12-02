@@ -1,6 +1,7 @@
 import type { INestApplication, NestApplicationOptions } from '@nestjs/common';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { TestingModule } from '@nestjs/testing';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import qs from 'qs';
 
 /**
@@ -27,4 +28,16 @@ export async function createApp(
   await app.listen(0, '127.0.0.1');
   await app.getHttpAdapter().getInstance().ready();
   return { app, httpAdapter: 'fastify' };
+}
+
+/** The request and response this app's adapter hands an endpoint, as `@Req()` and `@Res()`. */
+export type AppRequest = FastifyRequest;
+export type AppResponse = FastifyReply;
+
+// What an app declares of itself for the package's types: an async interceptor's `req` and `res`
+// are its adapter's.
+declare module 'nestjs-endpoints' {
+  interface Register {
+    app: NestFastifyApplication;
+  }
 }

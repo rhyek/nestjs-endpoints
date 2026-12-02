@@ -19,14 +19,15 @@ import {
 } from '@nestjs/common/constants.js';
 import { HttpAdapterHost, ModulesContainer } from '@nestjs/core';
 import type { z } from 'zod';
+import { interceptorsOf } from './async-interceptor';
 import { mounted } from './descriptors';
 import type { BuilderRouter, DefinedOptions } from './endpoint-builders';
 import { parseOutput, sendResponse } from './endpoint-response';
 import { type EndpointSetup, setUpBy } from './endpoint-setups';
-import { ZodValidationException } from './exceptions';
+import { validated } from './exceptions';
 import { failure } from './failure';
 import { assertHooksAreCalled } from './hook-scopes';
-import { httpMethods, STATUSES_WITHOUT_BODY } from './http-methods';
+import { httpMethods, responseHasBody, STATUSES_WITHOUT_BODY } from './http-methods';
 import { fixLines } from './import-suggestion';
 import type { InjectOnRequestMap, InjectProvidersMap } from './injections';
 import { declaredMembers, ENDPOINT_OWN_MEMBERS } from './instance-members';
@@ -212,6 +213,14 @@ export function defineEndpoint(
     // The endpoint's options with its router's context merged in.
     const effective = withRouterContext(at, options, giving);
     const pathSchema = effective.path;
+    // Its own interceptors, each run of async ones one interceptor of NestJS's, given what its
+    // handler is given: built again with each context, as the handler is.
+    const own = interceptorsOf(file, interceptors);
+    own.settle({
+      inject: effective.inject,
+      injectOnRequest: effective.injectOnRequest,
+      path: pathSchema,
+    });
     const inject: NonNullable<InjectProvidersMap> = effective.inject ?? {};
     const injectKeys = Object.keys(inject);
     const injectOnRequest: NonNullable<InjectOnRequestMap> = effective.injectOnRequest ?? {};
@@ -261,15 +270,27 @@ export function defineEndpoint(
       );
     };
 
+    /**
+     * What the endpoint answers with, of what its handler returned: parsed by its output. A
+     * response with no body, a HEAD's or a `204` or `205`, has none for a value to be: one
+     * returned for it is refused, where it would be dropped without a word.
+     */
+    const answerOf = (result: unknown): unknown => {
+      if (!hasBody && result !== undefined) {
+        const [response, instead] = responseBody
+          ? [`a response of status ${successStatus}`, 'set another status']
+          : [`a ${httpMethod.toUpperCase()} response`, 'give the endpoint another `method`'];
+        throw failure(
+          `${shownSource(file)}: its handler returned a value, and ${response} has no body. ` +
+            `Return nothing, or ${instead}.`,
+        );
+      }
+      return parseOutput(result, outputSchema);
+    };
+
     const send = (instance: any, res: unknown, result: unknown) => {
       const { httpAdapter } = (instance as cls)[httpAdapterHostKey]!;
-      return sendResponse(
-        httpAdapter,
-        res,
-        successStatus,
-        parseOutput(result, outputSchema),
-        hasBody,
-      );
+      return sendResponse(httpAdapter, res, successStatus, answerOf(result), hasBody);
     };
 
     proto.invoke = async function (
@@ -280,7 +301,7 @@ export function defineEndpoint(
         { schemas },
         parts.map(({ name }) => request[name]),
       );
-      return parseOutput(result, outputSchema);
+      return answerOf(result);
     };
 
     // The handler's parameters, in order: the response (to set its status and
@@ -382,7 +403,7 @@ export function defineEndpoint(
         HttpCode(200),
         // Before `decorators`, so their guards and interceptors run first.
         ...(guards?.length ? [UseGuards(...guards)] : []),
-        ...(interceptors?.length ? [UseInterceptors(...interceptors)] : []),
+        ...(own.interceptors.length ? [UseInterceptors(...own.interceptors)] : []),
         ...(decorators ?? []),
         ...swagger.request,
       )(proto, 'handler', handlerDescriptor);
@@ -394,7 +415,7 @@ export function defineEndpoint(
             'exception for another.',
         );
       }
-      hasBody = responseBody && !STATUSES_WITHOUT_BODY.has(successStatus);
+      hasBody = responseHasBody(httpMethod, successStatus);
       if (descriptor.output && STATUSES_WITHOUT_BODY.has(successStatus)) {
         throw failure(
           `${endpointLabel} answers ${successStatus}, which an \`HttpCode\` of its \`decorators\` ` +
@@ -499,14 +520,6 @@ function requestParts({
     });
   }
   return parts;
-}
-
-/** A parse's data, or the 400 its issues make. */
-function validated<T>(parsed: z.ZodSafeParseResult<T>): T {
-  if (!parsed.success) {
-    throw new ZodValidationException(parsed.error);
-  }
-  return parsed.data;
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {

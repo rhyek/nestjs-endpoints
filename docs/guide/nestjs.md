@@ -16,7 +16,6 @@ Whatever you can do with a controller class, you can do with an <Endpoint>endpoi
 ```ts
 // src/endpoints/health.endpoint.ts
 import { z } from 'zod';
-import router from './router.js';
 
 // a NestJS controller class
 export default router.query({

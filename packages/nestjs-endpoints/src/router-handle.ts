@@ -45,6 +45,13 @@ export type RouterHandle = {
   listedBy: (above: Above) => void;
   /** Places it under the place of the router that lists it. When that router loads. */
   placedUnder: (place: RouterPlace, listing: Listing) => void;
+  /**
+   * The file of the first router of its tree that has begun to load: itself, a router made
+   * with its `subrouter()`, or one it lists, and so on down. None while none has. What a
+   * router's endpoints are given is settled as it loads, so a router is listed before any of
+   * its tree does.
+   */
+  loaded: () => string | undefined;
 };
 
 /** `module` as a router: with the handle that tells it one. */

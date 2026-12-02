@@ -38,7 +38,7 @@ its full name: `client.shopRecipesCreate()`.
 | Value | Meaning |
 | --- | --- |
 | Left out, or `false` | The router adds nothing. Its endpoints sit in its parent's namespace. |
-| `true` | On a subrouter, the last segment of its `baseRoute` if it sets one, otherwise the name of its `router.ts`'s folder. On a router made with `router()`, the last segment of its `baseRoute`, or of the one [`register()`](../guide/routers.md#its-base-route) gives it; `root` for a router at `/`. |
+| `true` | On a subrouter, the last segment of its `baseRoute` if it sets one, otherwise the name of its `router.ts`'s folder. On a router made with `router()`, the last segment of its `baseRoute`, or of the one [`register()`](../guide/routers.md#a-router-from-another-package) gives it; `root` for a router at `/`. |
 | A string | That exact name. |
 
 A folder with no `router.ts` is part of the URL but not of the namespace. Under a `shop`

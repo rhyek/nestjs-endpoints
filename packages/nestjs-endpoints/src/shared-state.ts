@@ -79,6 +79,11 @@ export type SharedState = {
   subtree: symbol;
   /** The apps whose endpoints an OpenAPI document describes. */
   swaggerApps: SwaggerApps;
+  /**
+   * The responses whose endpoint answers `null`, which it hands NestJS as the JSON text
+   * `'null'`: an async interceptor's `next()` resolves to `null` for them.
+   */
+  nullBodies: WeakSet<object>;
 };
 
 /** Where the state is: the same symbol in every copy, as the registry gives it by name. */
@@ -96,6 +101,7 @@ state.descriptions ??= new Map();
 state.router ??= Symbol('nestjs-endpoints:router');
 state.subtree ??= Symbol('nestjs-endpoints:subtree');
 state.swaggerApps ??= { created: [], known: new WeakSet(), setups: 0 };
+state.nullBodies ??= new WeakSet();
 
 /** What every copy of the package in the process shares, read once as this copy loads. */
 export const sharedState = state as SharedState;

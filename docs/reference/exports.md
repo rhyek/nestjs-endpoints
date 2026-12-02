@@ -30,7 +30,7 @@ import {
 | --- | --- |
 | [`router`](./router.md#router) | Makes the top of a router tree, the app's root router among them. Its `query()` and `mutation()` build its [endpoints](./endpoint.md), each a NestJS controller class, and its `subrouter()` makes the routers under it. |
 | [`NestjsEndpoints`](./router.md#nestjsendpoints-forroot) | `NestjsEndpoints.forRoot()` sets the library up in the app's root module, with its root router. |
-| [`given`](../guide/routers.md#what-it-expects-from-the-app) | Types a name in a router's `expects`. |
+| [`given`](../guide/routers.md#a-router-from-another-package) | Types a name in a router's `expects`. |
 
 ## Clients
 

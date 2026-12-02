@@ -1,13 +1,13 @@
 ---
 layout: home
 title: nestjs-endpoints
-titleTemplate: End-to-end type safety, built on NestJS controllers
+titleTemplate: Small files, serious APIs. End-to-end type safety, built on NestJS controllers
 
 intro:
   name: nestjs-endpoints
+  text: Small files, serious APIs.
   # Non-breaking hyphens (U+2011), so a line never ends inside "End-to-end".
-  text: End‑to‑end type safety, built on NestJS controllers.
-  tagline: Small files, serious APIs. Each endpoint carries its own route, rules and logic, so the code you need is always the code in front of you.
+  tagline: End‑to‑end type safety, built on NestJS controllers.
   file: src/endpoints/orders/create.endpoint.ts
   actions:
     - theme: brand
@@ -26,7 +26,7 @@ intro:
       details: Derived from where the file sits. There is no decorator to write and no module to add it to.
     - label: Schemas
       value: 'input.quantity: number'
-      details: Zod schemas parse the request before the handler runs, so it arrives typed. The response is checked against output as you type, and again before it is sent.
+      details: Zod validates the request in and the response out, and types both.
     - label: Router scope
       value: orders/router.ts
       details: The guards, middleware, providers and path parameters its folder declares once, for every endpoint in it, typed in the handler.
@@ -64,9 +64,17 @@ context:
     child: src/endpoints/teams/$teamId/router.ts
     endpoint: src/endpoints/teams/$teamId/members/find.endpoint.ts
 
+interceptors:
+  eyebrow: Async interceptors
+  title: Code around every request.
+  details: A function in a router's or an endpoint's <code>interceptors</code> runs before and after <code>await next()</code>, given the router's context, typed. NestJS's interceptors, without the observables. Return a value to replace the response.
+  file: src/endpoints/teams/$teamId/router.ts
+  linkText: Async interceptors
+  link: /guide/async-interceptors
+
 testing:
   eyebrow: Testing
-  title: Test it.
+  title: Test endpoints.
   details: Import the router of an endpoint's folder into NestJS's testing module, and call the endpoint with <code>invoke()</code>. It calls the handler directly, skipping HTTP, guards and middleware. Your schemas still validate what goes in and what comes out.
   file: src/endpoints/teams/$teamId/members/find.spec.ts
   linkText: Testing
@@ -153,38 +161,34 @@ features:
     title: Ready for coding agents
     details: One command links the package's skill into your repository, so Claude Code and Codex read the installed version's docs, playbook and recommended architecture before they write an endpoint.
     link: /ai/overview
-  - icon: 🔁
-    title: Queries and mutations
-    details: A router's query() and mutation() decide whether the React Query client gives an operation a query hook or a mutation hook.
-    link: /guide/endpoints
-  - icon: 🛡️
-    title: Solid
+  - icon: 🚀
+    title: Production-ready
     details: Built on NestJS's foundations, and covered by {{ testCount }} tests, run on Express, Fastify and the Node adapter.
     link: /guide/nestjs
+  - icon: 🔀
+    title: Typed result unions
+    details: A Zod discriminated union as an endpoint's output gives each result its own shape, and the generated client branches on it, typed.
+    link: /guide/result-unions
+  - icon: 🔄
+    title: Clients that keep up
+    details: In development, saving an endpoint updates its clients. No codegen step to run.
+    link: /clients/codegen#when-they-are-written
+  - icon: ⚙️
+    title: One config, every client
+    details: The fetch, axios and React Query clients take the same baseURL, headers and interceptors, retry a failed query, and throw a ConnectionError when no response comes.
+    link: /clients/calls
+  - icon: 📝
+    title: Forms from your schemas
+    details: Each React Query operation carries its request as typed JSON Schema, ready for your form library to validate with.
+    link: /clients/react-query#request-schemas
   - icon: 📜
     title: Works with @nestjs/swagger
     details: Endpoints carry the metadata SwaggerModule reads, so they are in the OpenAPI document your app builds.
     link: /clients/openapi
-  - icon: ⚛️
-    title: React Query, in and out of React
-    details: Hooks on the client object, queryOptions and mutationOptions for route loaders, and each operation's input as JSON Schema for forms.
-    link: /clients/react-query
-  - icon: 🧭
-    title: A client shaped like your routers
-    details: Namespaces nest operations as client.shop.recipes.create(), and one server can generate a narrower client for each front end.
-    link: /clients/namespaces
-  - icon: 🧪
-    title: Tests at every level
-    details: Call an endpoint's invoke() with only its providers, load one router, or start the app and call it through the generated client.
-    link: /guide/testing
   - icon: ♻️
     title: State and lifecycle hooks
     details: An endpoint or a router keeps its own properties and methods, and runs NestJS's lifecycle hooks, such as onModuleInit, with all of it on this.
     link: /guide/state-and-lifecycle
-  - icon: 🔌
-    title: Your HTTP adapter
-    details: Express, Fastify, or node:http through @nestjs/platform-node.
-    link: /guide/nestjs
 
 install:
   title: Add it to a NestJS app.

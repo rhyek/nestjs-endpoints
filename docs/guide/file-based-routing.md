@@ -67,11 +67,10 @@ import { z } from 'zod';
 declare class RecipesRepository {
   rename(id: number, name: string): Promise<{ id: number; name: string }>;
 }
+import router from '../../router.js';
 // ---cut---
 // src/endpoints/recipes/edit/$recipeId.endpoint.ts
 //   →  POST /recipes/edit/:recipeId
-import router from '../../router.js';
-
 export default router.mutation({
   path: z.object({ recipeId: z.coerce.number() }),
   input: z.object({ name: z.string() }),
@@ -84,7 +83,7 @@ export default router.mutation({
 
 A parameter that a whole folder shares, such as the `$recipeId` of everything under
 `recipes/$recipeId/`, can be declared once, on a router. See
-[Router context](./router-context.md#path-parameters).
+[Router context](./routers.md#router-context).
 
 ### A name beside a parameter
 

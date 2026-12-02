@@ -6,14 +6,18 @@ import rootRouter from '../router.js';
 
 export default rootRouter.subrouter({
   imports: [DbModule],
-  context: { inject: { db: DbService } },
+  context: {
+    inject: { db: DbService },
+  },
 });
 // @filename: src/endpoints/teams/$teamId/router.ts
 import { z } from 'zod';
 import teamsRouter from '../router.js';
 
 export default teamsRouter.subrouter({
-  context: { path: z.object({ teamId: z.uuid() }) },
+  context: {
+    path: z.object({ teamId: z.uuid() }),
+  },
 });
 // @filename: src/endpoints/teams/$teamId/members/find.endpoint.ts
 import { and, eq } from 'drizzle-orm';

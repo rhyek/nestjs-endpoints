@@ -2,7 +2,7 @@
 
 ![CI](https://github.com/rhyek/nestjs-endpoints/actions/workflows/ci.yaml/badge.svg)
 
-End-to-end type safety, built on NestJS controllers.
+Small files, serious APIs. End-to-end type safety, built on NestJS controllers.
 
 Write each endpoint as one file, with Zod schemas for its request and response and a handler.
 nestjs-endpoints serves it at a route that comes from where the file sits, hands it the path

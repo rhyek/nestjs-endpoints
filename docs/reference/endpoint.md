@@ -5,8 +5,6 @@ description: Every option of a router's query() and mutation(), and what the han
 # Endpoint options
 
 ```ts
-import router from './router.js';
-
 export default router.query({ /* options */ });
 export default router.mutation({ /* options */ });
 ```
@@ -32,13 +30,13 @@ reads and `mutation()` for writes; the choice decides the hooks the
 | `inject` | object of provider classes or `decorated<T>()` | Providers, as a constructor would inject them. See [Dependency injection](../guide/dependency-injection.md). |
 | `injectOnRequest` | object of `decorated<T>()` | Per-request values, as parameter decorators would inject them. |
 | `guards` | array of guard classes or instances | Guards for the endpoint, run after those of its routers. |
-| `interceptors` | array of interceptor classes or instances | Interceptors for the endpoint, run inside those of its routers. |
+| `interceptors` | array of interceptor classes or instances, and [async interceptors](../guide/async-interceptors.md) | Interceptors for the endpoint, in the order it lists them, run inside those of its routers. An async interceptor is given what the endpoint's handler is given. |
 | `decorators` | `MethodDecorator[]` | Decorators for the handler method, such as [`SetMetadata('audit', 'refund')`](https://docs.nestjs.com/fundamentals/execution-context#low-level-approach). Guards and interceptors they add run after those in `guards` and `interceptors`. |
 | `properties` | function that returns an object | Properties of the endpoint's instance, as a controller's fields are, read from [`this`](#this). The function is called for each instance. A getter or a setter among them keeps the instance as its `this`. |
 | `methods` | object of functions | Methods of the endpoint's instance, as a controller's are, called on [`this`](#this). |
 | `lifecycle` | object of functions: `onModuleInit`, `onApplicationBootstrap`, `onModuleDestroy`, `beforeApplicationShutdown`, `onApplicationShutdown` | [Lifecycle hooks](https://docs.nestjs.com/fundamentals/lifecycle-events), called as a controller's are, with the endpoint's instance as [`this`](#this). |
 | `summary` | `string` | The operation's summary in an [OpenAPI document](../clients/openapi.md), and in the doc comment of its clients' methods. |
-| `description` | `string` | The operation's description, beside its summary. See [Descriptions](../guide/endpoints.md#descriptions). |
+| `description` | `string` | The operation's description, beside its summary. See [Descriptions](../clients/descriptions.md). |
 | `tags` | `string[]` | OpenAPI tags, added to the one the operation gets [from its router](../clients/openapi.md#what-an-endpoint-contributes). |
 
 `path`, `query` and `headers` take an object schema, bare or behind a transform or preprocess step.
@@ -52,13 +50,13 @@ The handler receives one object:
 
 | Key | Present when | Value |
 | --- | --- | --- |
-| `path` | `path` is declared, by the endpoint or by [its router](../guide/router-context.md#path-parameters) | The parsed path parameters. |
+| `path` | `path` is declared, by the endpoint or by [its router](../guide/routers.md#router-context) | The parsed path parameters. |
 | `query` | `query` is declared | The parsed search parameters. |
 | `headers` | `headers` is declared | The parsed headers. |
 | `input` | `input` is declared | The parsed body. |
 | `rawInput` | `input` is declared | The body before parsing. |
 | `schemas` | always | The Zod schemas: `{ path?, query?, headers?, input? }`. |
-| your own keys | | Everything from `inject` and `injectOnRequest`, and from the [router's](../guide/router-context.md), by name. |
+| your own keys | | Everything from `inject` and `injectOnRequest`, and from the [router's](../guide/routers.md#router-context), by name. |
 
 ## `this`
 
@@ -86,7 +84,7 @@ export default router.query({
 });
 ```
 
-`this` has what `inject` gives, the [router's](../guide/router-context.md) included, with the
+`this` has what `inject` gives, the [router's](../guide/routers.md#router-context) included, with the
 endpoint's `properties` and `methods`. What a request gives (`path`, `query`, `headers`, `input` and
 `injectOnRequest`) is the handler's argument only. Nothing else in the options has `this`, not
 even the `properties` function. TypeScript types `this` under [`strict`](https://www.typescriptlang.org/tsconfig/#strict) or [`noImplicitThis`](https://www.typescriptlang.org/tsconfig/#noImplicitThis).
@@ -102,7 +100,8 @@ it. Its routers' guards and interceptors don't count.
   which is 2xx. Its handler answers another status by throwing one of
   [NestJS's HTTP exceptions](../guide/nestjs.md#errors).
 - A `204` or `205` has no body, so an endpoint that answers one takes no `output`, sends no
-  content type, and the generated client's `data` for it is `void`.
+  content type, and the generated client's `data` for it is `void`. Its handler returns
+  nothing: a value it returns fails the request.
 - A request without a body reads as `{}`, unless `input` accepts a missing body.
 - `path`, `query` and `headers` values arrive as strings. Coerce them: [`z.coerce.number()`](https://zod.dev/api#coercion),
   [`z.coerce.date()`](https://zod.dev/api#coercion), and [`z.stringbool()`](https://zod.dev/api#stringbool) for booleans. [`z.coerce.boolean()`](https://zod.dev/api#coercion) reads the string
@@ -116,7 +115,8 @@ it. Its routers' guards and interceptors don't count.
   `ZodSerializationException`.
 - Without `output`, the response is sent unvalidated, and the generated client types it as `unknown`.
 - A `HEAD` endpoint answers its success status, or the status of an HTTP exception its handler
-  throws, with no body. The generated client's `data` for it is `void`.
+  throws, with no body. Its handler returns nothing: a value it returns does not compile, and
+  fails the request. The generated client's `data` for it is `void`.
 - A `null` response is sent as the JSON `null`.
 
 ## `invoke()`

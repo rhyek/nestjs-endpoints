@@ -25,9 +25,9 @@ The returned router also has:
 
 | Property | |
 | --- | --- |
-| `query()`, `mutation()` | Build an [endpoint](./endpoint.md) of the router, which receives its [context](../guide/router-context.md). |
+| `query()`, `mutation()` | Build an [endpoint](./endpoint.md) of the router, which receives its [context](../guide/routers.md#router-context). |
 | `subrouter()` | Makes a [subrouter](../guide/routers.md#subrouters), for a `router.ts` in a folder under this one's: a router that has this one's context, `providers`, `imports`, middleware, guards and interceptors. It takes the same [options](#options) but `expects`, and returns a router too. |
-| `register()` | The router as another lists it in `externalRouters`, with a [`baseRoute`](../guide/routers.md#its-base-route) in place of its own: `register({ baseRoute })`. |
+| `register()` | The router as another lists it in `externalRouters`, with a [`baseRoute`](../guide/routers.md#a-router-from-another-package) in place of its own: `register({ baseRoute })`. |
 
 ## `NestjsEndpoints.forRoot()` {#nestjsendpoints-forroot}
 
@@ -64,15 +64,15 @@ What `router()` and `subrouter()` take.
 | `namespace` | `boolean \| string` | The router's [namespace](../clients/namespaces.md) in the generated clients. It does not affect URLs. |
 | `description` | `string` | Documents the router's namespace: a comment on it in the generated clients. |
 | `middleware` | array of [`NestMiddleware`](https://docs.nestjs.com/middleware) classes and functions | Middleware for every endpoint under the router. Its last entry may be `{ exclude: string[] }`, with paths relative to `baseRoute`. |
-| `interceptors` | array of interceptor classes or instances | Interceptors for every endpoint under the router: one instance of each, made with the router's providers and imports. See [Router scope](../guide/router-scope.md#instances). |
+| `interceptors` | array of interceptor classes or instances, and [async interceptors](../guide/async-interceptors.md) | Interceptors for every endpoint under the router, in the order it lists them: one instance of each class, made with the router's providers and imports. See [Router scope](../guide/router-scope.md#instances). An async interceptor, `async ({ context, req, res, next })`, is a function: type one written apart with `AsyncInterceptor<Context>`, and its `req` and `res` by declaring the app's application type in [`Register`](../guide/async-interceptors.md#typing). |
 | `guards` | array of guard classes or instances | Guards for every endpoint under the router, as `interceptors`. |
-| `context` | `{ path, inject, injectOnRequest }`, each optional | What every endpoint under the router receives, in its subrouters' folders too, under what each declares itself. See [Router context](../guide/router-context.md). |
-| `context.path` | a plain [`z.object()`](https://zod.dev/api#objects) | [Path parameters](../guide/router-context.md#path-parameters) of those endpoints. Each key is a `:param` in every one of their URLs. |
+| `context` | `{ path, inject, injectOnRequest }`, each optional | What every endpoint under the router receives, in its subrouters' folders too, under what each declares itself. See [Router context](../guide/routers.md#router-context). |
+| `context.path` | a plain [`z.object()`](https://zod.dev/api#objects) | [Path parameters](../guide/routers.md#router-context) of those endpoints. Each key is a `:param` in every one of their URLs. |
 | `context.inject` | object of provider classes or `decorated<T>()` | Providers for those endpoints, as the [endpoint option](./endpoint.md#options) of the same name. |
 | `context.injectOnRequest` | object of `decorated<T>()` | Per-request values for those endpoints, as the endpoint option of the same name. |
 | `inject` | object of provider classes or `decorated<T>()` | Providers for the router's own instance: on [`this`](./endpoint.md#this) in its `lifecycle` hooks, `methods` and the getters of its `properties`. Its endpoints and the routers under it don't get them. |
 | `externalRouters` | array of routers, each as it is or as its `register()` returns it | Routers from other packages, as those [a library exports](../guide/routers.md#a-router-from-another-package), under this one. Each has what a subrouter of this router has. Not for routers of the same package, which are subrouters. |
-| `expects` | object of `given<T>()` | On `router()`: the names the router's endpoints are given by the router that [lists it](../guide/routers.md#what-it-expects-from-the-app) in `externalRouters`. |
+| `expects` | object of `given<T>()` | On `router()`: the names the router's endpoints are given by the router that [lists it](../guide/routers.md#a-router-from-another-package) in `externalRouters`. |
 | `imports`, `providers` | as in [`@Module()`](https://docs.nestjs.com/modules) | The router's own, which its [subrouters](../guide/router-scope.md#context) have too. |
 | `properties`, `methods` | as the [endpoint options](./endpoint.md#options) of the same names | Properties and methods of the router's instance, read from `this`. They are the router's own: its endpoints and the routers under it do not have them. |
 | `lifecycle` | object of functions: `onModuleInit`, `onApplicationBootstrap`, `onModuleDestroy`, `beforeApplicationShutdown`, `onApplicationShutdown` | [Lifecycle hooks](https://docs.nestjs.com/fundamentals/lifecycle-events), called as a module's are, [before those of what is under the router](../guide/router-scope.md#lifecycle) at startup and after them at shutdown. Written as a method, a hook has on [`this`](./endpoint.md#this) what the router's own `inject` gives, with its `properties` and `methods`. |

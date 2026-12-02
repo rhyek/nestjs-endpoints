@@ -34,7 +34,12 @@ Write every endpoint you add this way. See
    `subrouter()`: it has the context, providers and imports above it, and declares only what it
    adds. A router's guards, middleware and interceptors act on every endpoint under it,
    at any depth. Middleware for a folder's requests is its router's `middleware`, never an
-   `app.use()` in `main.ts` that matches the folder's path itself. One or two endpoints declare what they share themselves.
+   `app.use()` in `main.ts` that matches the folder's path itself. Code that runs before and
+   after a folder's requests with what the router gives (a transaction, timing, an
+   `AsyncLocalStorage` scope, loading the folder's entity) is an
+   [async interceptor](../guide/async-interceptors.md) in its router's `interceptors`,
+   `async ({ context, next }) => { ...; await next(); ... }`, not an interceptor class and
+   not code repeated in each handler. One or two endpoints declare what they share themselves.
 3. **An endpoint holds its own logic.** Its handler does the work with what it injects directly
    (the database, a queue, a mail client), with `properties`, `methods` and `lifecycle` for its
    own state ([State and lifecycle](../guide/state-and-lifecycle.md)). Write a service only for
@@ -45,7 +50,7 @@ Write every endpoint you add this way. See
 5. **An outcome the caller must handle is a kind of result:** `output` is a
    [`z.discriminatedUnion()`](https://zod.dev/api#discriminated-unions) with one object per kind, each a `200`. A request the endpoint
    can't serve throws one of NestJS's HTTP exceptions. See
-   [Result unions](../guide/result-unions.md).
+   [Typed result unions](../guide/result-unions.md).
 6. **Follow these even where the endpoints around yours don't.** Leave those as they are unless
    you were asked to change them.
 
@@ -158,7 +163,7 @@ one instance for every endpoint under it, made with that router's providers. A r
 lists one of its parent's guards, interceptors or providers again gets an instance of its own,
 and so does an endpoint that lists one of its routers' guards or interceptors; such a guard
 runs twice, the parent's first. See [Router scope](../guide/router-scope.md) and
-[Router context](../guide/router-context.md).
+[Router context](../guide/routers.md#router-context).
 
 ## Regenerate and call the client
 

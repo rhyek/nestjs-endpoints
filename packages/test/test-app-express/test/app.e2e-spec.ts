@@ -491,7 +491,7 @@ describe('api', { concurrent: true }, () => {
         errors: [
           {
             code: 'custom',
-            message: 'The name triggered me',
+            message: 'This name is not allowed',
             path: ['name'],
           },
         ],
@@ -507,7 +507,7 @@ describe('api', { concurrent: true }, () => {
         find: () => ({
           id: 34,
           name: 'John',
-          email: 'john@hotmail.com',
+          email: 'john@example.com',
         }),
       })
       .compile();
@@ -517,7 +517,7 @@ describe('api', { concurrent: true }, () => {
     await req.post('/user/find').send({ id: 1 }).expect(200, {
       id: 34,
       name: 'John',
-      email: 'john@hotmail.com',
+      email: 'john@example.com',
     });
     await req
       .post('/user/find')
@@ -526,7 +526,7 @@ describe('api', { concurrent: true }, () => {
       .then((resp) => {
         expect(resp.body).toMatchObject({
           id: 34,
-          email: 'john@hotmail.com',
+          email: 'john@example.com',
         });
       });
   });

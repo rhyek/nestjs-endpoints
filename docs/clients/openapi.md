@@ -63,14 +63,14 @@ void bootstrap();
 
 A parameter, the body and the response are each described by their schema's
 [`.meta({ description })`](https://zod.dev/metadata#meta), and the operation by the endpoint's
-`summary` and `description`: see [Descriptions](../guide/endpoints.md#descriptions).
+`summary` and `description`: see [Descriptions](./descriptions.md).
 
 The router's tag is its [namespace](./namespaces.md), joined with `/`, such as `shop/recipes`.
 Without a namespace it is the URL up to the last segment, without `:param` segments:
 `/recipes/1/view` is tagged `recipes`.
 
 A schema with a `.meta({ id })` is a component under that id. See
-[Transforms in output schemas](../guide/responses.md#transforms-in-output-schemas) for an
+[Transforms in output schemas](../guide/endpoints.md#transforms-in-output-schemas) for an
 `output` that uses [`.transform()`](https://zod.dev/api#transform).
 
 ## What `@nestjs/swagger` rewrites

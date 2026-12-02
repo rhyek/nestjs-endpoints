@@ -8,7 +8,7 @@ A router is a NestJS module that owns a folder of endpoints: the folder of its `
 finds the endpoint files under that folder, registers them, and gives each one its URL.
 
 A router also carries what its endpoints share: a URL prefix, providers, middleware,
-interceptors, guards, a [context](./router-context.md) of path parameters and injections, and a
+interceptors, guards, a [context](#router-context) of path parameters and injections, and a
 [namespace](../clients/namespaces.md) in the generated client.
 
 ```
@@ -121,44 +121,49 @@ A router's `middleware`, `interceptors` and `guards` apply to every endpoint in 
 any depth of subrouters. [Router scope](./router-scope.md#guards) shows the order they run
 in.
 
-Plain NestJS has no such scope: a guard or an interceptor is either global
-([`APP_GUARD`](https://docs.nestjs.com/guards#binding-guards),
-[`APP_INTERCEPTOR`](https://docs.nestjs.com/interceptors#binding-interceptors)) or repeated on each
-controller. On a router you declare it once, for the whole folder.
-
-```ts
-// src/endpoints/admin/router.ts
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import router from '../router.js';
-
-export default router.subrouter({
-  guards: [AdminGuard],
-  interceptors: [AuditInterceptor],
-  middleware: [
-    // a NestMiddleware class
-    RequestIdMiddleware,
-    // or a function
-    (
-      _req: IncomingMessage,
-      _res: ServerResponse,
-      next: () => void,
-    ) => {
-      next();
-    },
-    // options, as the last entry: skips /admin/login
-    { exclude: ['login'] },
-  ],
-});
-```
-
-For a single endpoint, use its own [`guards` and `interceptors`](./dependency-injection.md#per-endpoint-decorators),
-which run after those of its routers.
+A function in a router's `interceptors` is an
+[async interceptor](./async-interceptors.md): it runs code before and after the rest of the
+request, around `await next()`, with what the router gives its endpoints.
 
 ## Router context
 
-A router can also declare, in its `context`, what every handler under it receives: path
-parameters (`path`), providers (`inject`) and per-request values (`injectOnRequest`). See
-[Router context](./router-context.md).
+A router's `context` gives every endpoint under it, in its subrouters' folders too, providers
+(`inject`), per-request values (`injectOnRequest`) and path parameters (`path`). Each handler
+receives them, typed:
+
+```ts twoslash
+// @filename: src/endpoints/projects/$projectId/router.sample.ts
+import { decorated } from 'nestjs-endpoints';
+import { z } from 'zod';
+import { CurrentUser, type User } from '../../../auth/current-user.decorator.js';
+import projectsRouter from '../router.js';
+import { ProjectsService } from '../projects.service.js';
+// ---cut---
+// src/endpoints/projects/$projectId/router.ts
+export default projectsRouter.subrouter({
+  providers: [ProjectsService],
+  context: {
+    path: z.object({ projectId: z.uuid() }),
+    inject: { projects: ProjectsService },
+    injectOnRequest: { user: decorated<User>(CurrentUser()) },
+  },
+});
+```
+
+```ts twoslash
+// @filename: src/endpoints/projects/$projectId/view.sample.ts
+import router from './router.js';
+// ---cut---
+// src/endpoints/projects/$projectId/view.endpoint.ts
+export default router.query({
+  handler: ({ path, projects, user }) =>
+//            ^?
+    projects.find(path.projectId, user.id),
+});
+```
+
+A key an endpoint declares again replaces its router's, as a subrouter's replaces its parent's.
+The router itself doesn't receive its context: it has its own [`inject`](#own).
 
 ## A router's own hooks and state {#own}
 
@@ -189,108 +194,39 @@ export default router.subrouter({
 ```
 
 - **The router's top-level `inject` is its own**, for `this` in its hooks, methods and getters.
-  The endpoints under it get what its [`context`](./router-context.md) gives, not this.
+  The endpoints under it get what its [`context`](#router-context) gives, not this.
 - **A router starts before the routers and endpoints under it**, and stops after them. See
   [Router scope](./router-scope.md#lifecycle).
 
 ## A router from another package
 
-A router from another package, as one a library of your monorepo exports, goes in the
-`externalRouters` of one of the app's routers:
+A router a library of your monorepo exports goes in the `externalRouters` of one of the app's
+routers. It sits under that router as a subrouter does, with its context, providers, guards and
+interceptors:
 
-::: code-group
-
-```ts [libs/shared-backend/src/endpoints/router.ts]
-import { router } from 'nestjs-endpoints';
-
-export default router({
-  baseRoute: 'shared',
-  namespace: 'shared',
-});
-```
-
-```ts [libs/shared-backend/src/index.ts]
-export { default as sharedRouter } from './endpoints/router.js';
-```
-
-```ts [apps/api/src/endpoints/router.ts]
-import { router } from 'nestjs-endpoints';
+```ts
+// apps/api/src/endpoints/router.ts
 import { sharedRouter } from 'shared-backend';
 
 export default router({
   baseRoute: 'api',
-  externalRouters: [sharedRouter],
+  externalRouters: [
+    sharedRouter.register({ baseRoute: 'v1/common' }),
+  ],
 });
 ```
 
-:::
-
-The library's router is under the router that lists it, as a subrouter is: its routes are
-under `/api/shared`. It has what a subrouter of that router has: its `context`, `providers` and
-`imports`, and its middleware, guards and interceptors. Any router has `externalRouters`, not
-only the root one.
-
-`externalRouters` is for routers of other packages only. Inside a package, a router file always
-imports its parent and is made with its `subrouter()`.
-
-The library's endpoints are in the app's [clients](../clients/codegen.md).
-
-### Its base route
-
-A listed router's `baseRoute` is joined under that of the router that lists it. The app gives it
-another with `register()`:
+`register()` gives it a base route of its own. A library's router names what it needs from the
+app in `expects`, and the app's router gives it in `context`:
 
 ```ts
-// The library's routes are under /api/v1/common.
-externalRouters: [
-  sharedRouter.register({ baseRoute: 'v1/common' }),
-],
-```
-
-A library can read its own from the environment:
-
-```ts
-baseRoute: process.env.SHARED_BASE_ROUTE ?? 'shared',
-```
-
-### What it expects from the app
-
-A library can't import the app's types. Its router names what its endpoints are given, each
-typed with `given<T>()`, and the app's router says what each is in its `context`:
-
-::: code-group
-
-```ts [libs/shared-backend/src/endpoints/router.ts]
+// libs/shared-backend/src/endpoints/router.ts
 import { given, router } from 'nestjs-endpoints';
-import type { AppUser, Db } from 'di';
+import type { Db } from 'di';
 
 export default router({
-  baseRoute: 'shared',
-  expects: {
-    db: given<Db>(),
-    user: given<AppUser>(),
-  },
+  expects: { db: given<Db>() },
 });
 ```
 
-```ts [apps/api/src/endpoints/router.ts]
-export default router({
-  providers: [PgDb],
-  context: {
-    inject: { db: PgDb },
-    injectOnRequest: {
-      user: decorated<AppUser>(CurrentUser()),
-    },
-  },
-  externalRouters: [sharedRouter],
-});
-```
-
-:::
-
-`Db` and `AppUser` are interfaces in a package both import, so neither imports from the other.
-The handlers of the library's endpoints, built with its router's `query()` and `mutation()`,
-have `db` and `user`, typed. An app whose router doesn't give a name the library's router
-expects fails as it starts, naming it.
-
-See the [router options reference](../reference/router.md) for every option.
+See the [router options reference](../reference/router.md#options).

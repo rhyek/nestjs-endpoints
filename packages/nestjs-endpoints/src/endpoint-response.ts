@@ -1,7 +1,8 @@
 // What a handler returns, parsed by the endpoint's output and sent.
-import type { HttpServer } from '@nestjs/common';
+import { type HttpServer, StreamableFile } from '@nestjs/common';
 import { ZodSerializationException } from './exceptions';
 import type { Schema } from './schema-options';
+import { sharedState } from './shared-state';
 
 /** What a handler returned, parsed by the output schema; as it came without `output`. */
 export function parseOutput(result: unknown, outputSchema: Schema | undefined): unknown {
@@ -30,16 +31,54 @@ export function sendResponse(
   if (!hasBody) {
     return undefined;
   }
+  return bodyToSend(httpAdapter, res, body);
+}
+
+/**
+ * Sets a response's content type where its body needs one, and returns the body to hand Nest
+ * to send: an endpoint's own answer, or what an async interceptor returned in its place.
+ */
+export function bodyToSend(httpAdapter: HttpServer, res: unknown, body: unknown): unknown {
   // A plain object or array is sent as JSON by every adapter; anything else
-  // but a string is sent as JSON text, so it gets the JSON content type.
-  if (typeof body !== 'string' && !isPlainJson(body)) {
+  // but a string or a stream is sent as JSON text, so it gets the JSON content type.
+  if (typeof body !== 'string' && !isPlainJson(body) && !isStream(body)) {
     httpAdapter.setHeader(res, 'Content-Type', 'application/json');
+  }
+  // What awaits the answer is told whether it is the endpoint's `null` (`answered`): an async
+  // interceptor's answer in its place is not.
+  if (body !== null && typeof res === 'object' && res !== null) {
+    sharedState.nullBodies.delete(res);
   }
   // Every adapter sends a nil body as an empty one, so `null` is handed to
   // Nest as its JSON text, which each sends as is under the JSON content
   // type above. Replying here instead would end the response before the
   // interceptors and the headers they set (https://github.com/nestjs/nest/issues/10415).
-  return body === null ? 'null' : body;
+  if (body === null) {
+    // Told to what awaits the endpoint's result, an async interceptor: the body is `null`.
+    if (typeof res === 'object' && res !== null) {
+      sharedState.nullBodies.add(res);
+    }
+    return 'null';
+  }
+  return body;
+}
+
+/**
+ * What an endpoint answered, of what it handed NestJS to send for `res`: the same, but the
+ * `null` it handed as JSON text.
+ */
+export function answered(res: unknown, sent: unknown): unknown {
+  return sent === 'null' &&
+    typeof res === 'object' &&
+    res !== null &&
+    sharedState.nullBodies.has(res)
+    ? null
+    : sent;
+}
+
+/** A stream, as NestJS sends one: a `StreamableFile`, with a content type of its own. */
+function isStream(body: unknown): boolean {
+  return body instanceof StreamableFile;
 }
 
 /**

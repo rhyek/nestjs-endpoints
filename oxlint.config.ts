@@ -31,8 +31,8 @@ export default defineConfig({
       files: ['packages/nestjs-endpoints/**'],
       rules: {
         'eslint/no-console': 'error',
-        // The public types are generic plumbing: `EndpointResponse<Status = any, Body = any>`,
-        // conditional types that resolve to `any`. `unknown` there would change what consumers'
+        // The public types are generic plumbing: generic defaults and conditional types that
+        // resolve to `any`. `unknown` there would change what consumers'
         // code type-checks against.
         'typescript/no-explicit-any': 'off',
       },
@@ -56,8 +56,8 @@ export default defineConfig({
       rules: { 'eslint/no-console': 'off' },
     },
     {
-      // The library keeps its renamed APIs as deprecated aliases, and the specs and test apps
-      // exercise them to keep them working.
+      // The specs and test apps use APIs their dependencies deprecate (Zod's `z.string().email()`,
+      // TanStack Query's `fetchQuery`, Kubb's `defineGenerator`), as the apps they stand for do.
       files: ['**/*.spec.ts', '**/*.spec.tsx', 'packages/test/**'],
       rules: { 'typescript/no-deprecated': 'off' },
     },

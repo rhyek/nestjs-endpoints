@@ -66,7 +66,7 @@ where the page or the test saw an in-between state.
 
 How it was found: the journey printed nothing useful on failure, so diagnostics were added (the
 page's errors, failed requests, HTML, the dev servers' output, and on-disk vs served exports). The
-races never reproduced on macOS or on the 16-core home Linux box; pinned to two cores
+races never reproduced on macOS or on a 16-core Linux machine; pinned to two cores
 (`taskset -c 0,1`) problems 2–5 reproduced within two or three runs. That loop, then 10 CI reruns,
 was the verification for each fix. Problem 6 only showed on CI (not in 10 two-core runs).
 

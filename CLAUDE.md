@@ -1,22 +1,83 @@
-## Git workflow
+# nestjs-endpoints
 
-@~/Dev/synced-utils/docs/git-workflow.md
+A NestJS library for end-to-end type-safe HTTP APIs. Each endpoint is one file: Zod schemas for
+its request and response, and a handler. Its route comes from where the file sits, and the
+routers of its folders give it path parameters, providers, guards, middleware and interceptors.
+The library validates what goes in and out, and generates typed fetch, axios and React Query
+clients from the same schemas. It runs on NestJS controllers, on the Express, Fastify and
+`node:http` adapters.
 
-## The project
+`README.md` is the overview. The documentation site, published at
+[nestjs-endpoints.dev](https://nestjs-endpoints.dev), lives in `docs/`.
 
-- Please read the README.md file to understand what this project is about.
-- The only deployable lives at packages/nestjs-endpoints
-  - It builds with tsdown in unbundle mode (`packages/nestjs-endpoints/tsdown.config.ts`, run by `scripts/build.sh`; `pnpm dev` watches): one `dist/*.js`, `.d.ts` and their maps per source file, as `tsc` would lay it out. It type-checks while it writes the declarations, so a type error fails the build.
-  - Its sources import each other without an extension (`from './helpers'`); the build writes them out as `./helpers.js`. The test apps, benchmarks, examples and docs keep `.js`: they're written the way a consumer on Node ESM writes them.
-- The repo builds and tests with TypeScript 7.1, but the library supports TypeScript 6.0 and later: its source and the types it publishes use nothing newer, and the docs say 6. The docs site stays on TypeScript 6 for Twoslash, which needs the classic compiler API.
-- There are five test projects at packages/test:
-  - All test-app-\* projects are meant to test backend calls both regular http calls and using the generated axios client
-  - I only write tests for those in packages/test/test-app-express, since scripts/test.sh copies the app and test source files to the other test-app-\* projects.
-    - Main test file for http calls using supertest are in packages/test/test-app-express/test/app.e2e-spec.ts
-    - Test file for calls using the axios client are in packages/test/test-app-express/test/client.e2e-spec.ts
-    - Other files have specific purposes
-  - packages/test/test-react-query-client is meant to test the generated react-query client.
-    - You will need to first add code in packages/test/test-react-query-client/src that imports the client queries or mutations, and then add tests in packages/test/test-react-query-client/test
-  - packages/test/test-journey is one persisted spec of a developer's first day: it copies assets/project (a monorepo with an empty `nest new` API and an empty TanStack Router app) to a temporary folder, installs the built library with `file:`, and drives `nest start --watch`, `vite dev` and a headless browser through adding, changing and deleting an endpoint, then through the same for a library of the monorepo whose router the API lists: a package that builds to its own `dist` and runs a copy of nestjs-endpoints of its own, with the API restarted by hand for its changes. It never runs `nestjs-endpoints generate`, which has its own specs in test-app-express.
-- Superpowers writes to `maintenance/docs/superpowers/`, not its default `docs/superpowers/`: brainstorming's specs go in `specs/YYYY-MM-DD-<topic>-design.md` and writing-plans' plans in `plans/YYYY-MM-DD-<feature-name>.md`. The folder is gitignored, so they are never committed. `docs/` is only for the public documentation site.
-  - Write them to the main checkout's folder, by its absolute path, even from a worktree: a worktree's copy is deleted with it. The same goes for `maintenance/agent-runs/` and `maintenance/marketing/`. All three are listed in `.worktreeinclude`, so a new worktree has a copy to read.
+## Repository layout
+
+| Path                                                | What it holds                                                                                                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/nestjs-endpoints`                         | The library, the only published package. `src/` holds the source and its unit specs, `src/codegen/` the OpenAPI document and client generation, `agent-skills/` the skill it ships for coding agents. |
+| `packages/test/test-app-express`                    | The main test app: endpoint fixtures in `src/`, end-to-end specs in `test/`.                                                                                                  |
+| `packages/test/test-app-fastify`, `test-app-node`   | The same app on the other two adapters. `scripts/test.sh` copies its `src/` and `test/` in; only `create-app.ts` is their own.                                                  |
+| `packages/test/test-react-query-client`             | Specs for the generated React Query client.                                                                                                                                    |
+| `packages/test/test-journey`                        | Dev journey tests: a new monorepo taken through a developer's first day.                                                                                                       |
+| `examples/file-based-routing`                       | An example API and React client, installed as a workspace of its own.                                                                                                          |
+| `benchmarks/`                                       | Throughput against plain NestJS controllers.                                                                                                                                   |
+| `docs/`                                             | The documentation site (VitePress, with Twoslash).                                                                                                                             |
+| `maintenance/scripts/agent-eval`                    | An eval of how well coding agents use the shipped skill.                                                                                                                       |
+| `scripts/`                                          | Build, test, docs packaging and changelog scripts.                                                                                                                             |
+| `synced-utils/`                                     | The shared oxlint and oxfmt configuration.                                                                                                                                     |
+
+## Development
+
+The Node.js and pnpm versions are pinned in `.tool-versions`. Install with `pnpm install` at the
+root.
+
+| Command                       | What it does                                                                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `./scripts/build.sh`          | Builds the library with tsdown, unbundled: one `dist/*.js`, `.d.ts` and map per source file. It type-checks as it writes the declarations, so a type error fails the build. |
+| `pnpm dev`                    | Watches the library and test-app-express.                                                                                                 |
+| `pnpm test`                   | Builds, then runs every suite.                                                                                                            |
+| `./scripts/test.sh <suite>…`  | Runs some suites, after a build: `unit`, `express`, `fastify`, `node`, `react-query`, `example`, `journey`.                               |
+| `pnpm lint`, `pnpm format`    | oxlint and oxfmt. A pre-commit hook runs both on staged files.                                                                            |
+| `pnpm docs:dev`               | Serves the documentation site.                                                                                                            |
+| `pnpm bench`                  | Runs the benchmarks.                                                                                                                      |
+
+Releases are cut from `CHANGELOG.md`; see `RELEASING.md`.
+
+## Writing tests
+
+Every change ships with tests that cover it.
+
+- **Unit specs** sit beside the code, in `packages/nestjs-endpoints/src/*.spec.ts`.
+- **Type tests** are `*.spec-d.ts` files, with `expectTypeOf`. A change to anything the compiler
+  infers or refuses comes with them; see `.claude/rules/type-tests.md`.
+- **End-to-end specs** are written in `packages/test/test-app-express` only: fixtures in `src/`,
+  specs in `test/*.e2e-spec.ts`. `scripts/test.sh` copies both into the Fastify and `node:http`
+  apps, so every spec runs on all three adapters. `app.e2e-spec.ts` covers HTTP calls through
+  supertest, `client.e2e-spec.ts` the generated axios client, and the other files are named for
+  what they cover.
+- **The React Query client:** add the code that uses the hooks in
+  `packages/test/test-react-query-client/src`, and its specs in `test/`.
+- **Dev journey tests** copy `packages/test/test-journey/assets/project` (a monorepo with an
+  empty `nest new` API and a TanStack Router app) to a temporary folder, install the built
+  library, and drive `nest start --watch`, `vite dev` and a headless browser through adding,
+  changing and deleting endpoints. They never run `nestjs-endpoints generate`, which
+  test-app-express covers.
+
+Test files are `*.spec.ts` (`*.e2e-spec.ts` in the test apps), and each case is `test()`, not
+`it()`.
+
+## Conventions
+
+- **Imports.** The library's sources import each other without an extension
+  (`from './helpers'`), and the build writes `./helpers.js`. The test apps, benchmarks, examples
+  and docs import with `.js`, as an app on Node ESM does.
+- **TypeScript.** The repo builds and tests with TypeScript 7.1, and the library supports 6.0 and
+  later: its source and published types use nothing newer. The docs site stays on TypeScript 6,
+  which Twoslash needs.
+- **Request parts** are always in the order path parameters, query, input: `params`, `query`,
+  `input` on the server, path, query and body in the clients.
+- **Public docs and the changelog** are written for the people who use the library, and the docs
+  describe it as it is, with no history; see `.claude/rules/public-docs-audience.md`. A changelog
+  entry is one sentence with a bold summary.
+- **Commits** follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`). Pull
+  requests are squash-merged.

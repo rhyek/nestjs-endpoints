@@ -71,11 +71,10 @@ export default router.mutation({
 import { z } from 'zod';
 import { orderSchema } from './order.schema.js';
 import { OrdersService } from './orders.service.js';
+import router from './router.js';
 // ---cut---
 // src/endpoints/orders/$orderId.cancel.endpoint.ts
 //   →  POST /orders/:orderId/cancel
-import router from './router.js';
-
 export default router.mutation({
   path: z.object({ orderId: z.coerce.number() }),
   output: orderSchema,
@@ -232,11 +231,11 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { DbService } from '../../db/db.service.js';
 import { orders } from '../../db/schema.js';
+import router from './router.js';
 // ---cut---
 // src/endpoints/orders/$orderId.cancel.endpoint.ts
 //   →  POST /orders/:orderId/cancel
 import { NotFoundException } from '@nestjs/common';
-import router from './router.js';
 
 export default router.mutation({
   path: z.object({ orderId: z.coerce.number() }),
@@ -286,11 +285,10 @@ import { NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { DbService } from '../../db/db.service.js';
 import { products } from '../../db/schema.js';
+import router from '../router.js';
 // ---cut---
 // src/endpoints/products/$productId.price.endpoint.ts
 //   →  POST /products/:productId/price
-import router from '../router.js';
-
 export default router.query({
   path: z.object({ productId: z.string() }),
   output: z.object({ price: z.number() }),
@@ -420,10 +418,9 @@ browser or another system requests directly, or a response that HTTP caches shou
 ```ts twoslash
 // @filename: src/endpoints/health.sample.ts
 import { z } from 'zod';
+import router from './router.js';
 // ---cut---
 // src/endpoints/health.endpoint.ts  →  GET /health
-import router from './router.js';
-
 export default router.query({
   method: 'get',
   output: z.object({ ok: z.boolean() }),
@@ -447,7 +444,7 @@ they are until you set out to change them.
 | The API's generated clients | `clients`, in the same [`NestjsEndpoints.forRoot`](../clients/codegen.md#set-it-up) |
 | The id of what an endpoint acts on | A `$param` file or folder, and [`path`](./file-based-routing.md#path-parameters) |
 | Several actions on one resource | [A `.` after the parameter](./file-based-routing.md#how-a-path-is-built): `$orderId.cancel` |
-| A parameter, an injection, a guard or middleware three endpoints share | A `router.ts`, with [`context`](./router-context.md) |
+| A parameter, an injection, a guard or middleware three endpoints share | A `router.ts`, with [`context`](./routers.md#router-context) |
 | A router for a folder under another router's | A `router.ts` made with the [`subrouter()`](./router-scope.md) of the router above |
 | The current user, or another per-request value | [`injectOnRequest`](./dependency-injection.md#injectonrequest-per-request-values) with `decorated()` |
 | An endpoint's own helpers and state | [`methods` and `properties`](./state-and-lifecycle.md), on `this` |
@@ -455,6 +452,7 @@ they are until you set out to change them.
 | A provider the router itself uses | The router's own [`inject`](./routers.md#own) |
 | Endpoints several apps of a monorepo share | A library's router, in the [`externalRouters`](./routers.md#a-router-from-another-package) of one of the app's |
 | A folder's guards, middleware or interceptors | [Its router](./routers.md#middleware-interceptors-and-guards), not `app.use()` in `main.ts` |
+| Code before and after a folder's requests, with what its router gives | An [async interceptor](./async-interceptors.md) in the router's `interceptors` |
 | A guard that treats some of a folder's endpoints differently | A mark on those endpoints, set with [`decorators`](./dependency-injection.md#per-endpoint-decorators) and read by the router's guard |
 | Several kinds of result | A [result union](./result-unions.md) as `output` |
 | A front end's client | A [React Query client](../clients/react-query.md) in `clients` |

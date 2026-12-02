@@ -137,8 +137,7 @@ const twoslashRenderer = {
 
 export default defineConfig({
   title: 'nestjs-endpoints',
-  description:
-    'Write each NestJS endpoint as one file: its folder gives it a URL, its routers give it path parameters, providers and guards, and its Zod schemas give it validation and a typed fetch, axios or React Query client.',
+  description: 'Small files, serious APIs. End-to-end type safety, built on NestJS controllers.',
   cleanUrls: true,
   lastUpdated: false,
   sitemap: { hostname: site },
@@ -221,10 +220,8 @@ export default defineConfig({
         text: 'Endpoints',
         items: [
           { text: 'Writing an endpoint', link: '/guide/endpoints' },
-          { text: 'Responses', link: '/guide/responses' },
-          { text: 'Result unions', link: '/guide/result-unions' },
-          { text: 'Dependency injection', link: '/guide/dependency-injection' },
-          { text: 'State and lifecycle', link: '/guide/state-and-lifecycle' },
+          { text: 'Typed result unions', link: '/guide/result-unions' },
+          { text: 'A full endpoint', link: '/guide/full-endpoint' },
         ],
       },
       {
@@ -233,7 +230,15 @@ export default defineConfig({
           { text: 'File-based routing', link: '/guide/file-based-routing' },
           { text: 'Routers', link: '/guide/routers' },
           { text: 'Router scope', link: '/guide/router-scope' },
-          { text: 'Router context', link: '/guide/router-context' },
+        ],
+      },
+      // What endpoints and routers both declare.
+      {
+        text: 'Building blocks',
+        items: [
+          { text: 'Dependency injection', link: '/guide/dependency-injection' },
+          { text: 'Async interceptors', link: '/guide/async-interceptors' },
+          { text: 'State and lifecycle', link: '/guide/state-and-lifecycle' },
         ],
       },
       {
@@ -246,6 +251,7 @@ export default defineConfig({
           { text: 'axios', link: '/clients/axios' },
           { text: 'React Query', link: '/clients/react-query' },
           { text: 'Namespaces', link: '/clients/namespaces' },
+          { text: 'Descriptions', link: '/clients/descriptions' },
           { text: 'OpenAPI', link: '/clients/openapi' },
         ],
       },
@@ -301,6 +307,8 @@ export default defineConfig({
           'node_modules/**',
           // A page that only sends its old URL on.
           'guide/what-flows-down.md',
+          'guide/router-context.md',
+          'guide/responses.md',
         ],
         customLLMsTxtTemplate: [
           '# {title}',

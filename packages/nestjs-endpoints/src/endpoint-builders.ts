@@ -1,5 +1,6 @@
 import type { Type } from '@nestjs/common';
 import type { z } from 'zod';
+import type { AsyncInterceptor } from './async-interceptor';
 import { defineEndpoint, type EndpointKind } from './endpoint-fn';
 import { getCallsiteFile } from './helpers';
 import type { HttpMethod } from './http-methods';
@@ -11,6 +12,7 @@ import type {
   MethodsMap,
 } from './instance-members';
 import type {
+  GivenContext,
   MergeablePath,
   MergedPath,
   Overriding,
@@ -42,10 +44,12 @@ type HandlerMethod<
   QuerySchema extends SchemaOption = undefined,
   HeadersSchema extends SchemaOption = undefined,
   OutputSchema extends SchemaOption = undefined,
+  // Whether the endpoint's response has no body, a HEAD's: its handler then returns nothing.
+  Bodiless extends boolean = false,
 > = (
-  params: Injected<InjectProviders> &
-    Injected<InjectOnRequestParameters> &
-    IfDeclared<PathSchema, { path: z.output<PathSchema> }> &
+  // What its routers and the endpoint give it, as an async interceptor of its router is given
+  // its router's: one type for both.
+  params: GivenContext<InjectProviders, InjectOnRequestParameters, PathSchema> &
     IfDeclared<QuerySchema, { query: z.output<QuerySchema> }> &
     IfDeclared<HeadersSchema, { headers: z.output<HeadersSchema> }> &
     IfDeclared<InputSchema, { input: z.output<InputSchema>; rawInput: unknown }> & {
@@ -54,7 +58,12 @@ type HandlerMethod<
         IfDeclared<HeadersSchema, { headers: HeadersSchema }> &
         IfDeclared<InputSchema, { input: InputSchema }>;
     },
-) => OutputSchema extends undefined ? MaybePromise<any> : MaybePromise<z.input<OutputSchema>>;
+) => Bodiless extends true
+  ? // Not `undefined`: a handler with no `return` is then one, `async` or not.
+    MaybePromise<void>
+  : OutputSchema extends undefined
+    ? MaybePromise<any>
+    : MaybePromise<z.input<OutputSchema>>;
 
 /** An `injectOnRequest` with no key of `inject`: the handler has one parameter of each name. */
 type OnRequestOnly<OnRequest, Inject> = WithoutKeys<
@@ -321,13 +330,27 @@ type EndpointOptions<
   guards?: Guard[];
   /**
    * Interceptors for this endpoint, as `@UseInterceptors()` on a controller
-   * method takes them. They run inside its routers' interceptors, and
-   * outside any in `decorators`.
+   * method takes them, in the order they run: NestJS interceptors, and async
+   * interceptors, `async ({ context, req, res, next }) => {}`, given what
+   * its handler is given of its routers and its own `inject`,
+   * `injectOnRequest` and `path`. They run inside its routers'
+   * interceptors, and outside any in `decorators`.
    *
    * @example
    *   interceptors: [AuditInterceptor]
    */
-  interceptors?: Interceptor[];
+  interceptors?: (
+    | Interceptor
+    | AsyncInterceptor<
+        NoInfer<
+          GivenContext<
+            Overriding<RouterInject, InjectProviders, InjectOnRequestParameters>,
+            Overriding<RouterInjectOnRequest, InjectOnRequestParameters, InjectProviders>,
+            MergedPath<RouterPath, PathSchema>
+          >
+        >
+      >
+  )[];
   /**
    * Method decorators.
    *
@@ -348,6 +371,14 @@ type EndpointOptions<
    * ```
    */
   decorators?: MethodDecorator[];
+  /**
+   * What the endpoint does for a request: it is given the request's parts,
+   * as their schemas output them, with what the endpoint and its routers
+   * inject, and returns what `output` takes. The handler of an endpoint
+   * whose response has no body, a HEAD's, or a `204` or `205` an
+   * `HttpCode()` sets, returns nothing: a value it returns fails the
+   * request.
+   */
   // A conditional, so that the compiler reads it with what it has inferred so far, `output`
   // included, as it types the handler: a handler's return is then typed by the output schema,
   // and keeps the literals the schema names (`{ result: 'taken' }`, as a union of results
@@ -362,7 +393,8 @@ type EndpointOptions<
         NoInfer<MergedPath<RouterPath, PathSchema>>,
         NoInfer<QuerySchema>,
         NoInfer<HeadersSchema>,
-        NoInfer<OutputSchema>
+        NoInfer<OutputSchema>,
+        'head' extends NoInfer<Method> ? true : false
       >
     : never;
 } & InstanceOptions<

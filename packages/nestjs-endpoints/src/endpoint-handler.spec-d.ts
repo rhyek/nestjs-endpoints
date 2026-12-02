@@ -86,6 +86,40 @@ describe("a handler's result", () => {
     expectTypeOf<() => Promise<Date>>().toExtend<Handler>();
   });
 
+  test('is nothing for a HEAD endpoint, whose response has no body', () => {
+    root.query({ route: 'head/undefined', method: 'head', handler: () => undefined });
+    root.query({ route: 'head/nothing', method: 'head', handler: () => {} });
+    root.query({ route: 'head/async', method: 'head', handler: async () => {} });
+    root.query({
+      route: 'head/statement',
+      method: 'head',
+      handler: ({ schemas }) => {
+        void schemas;
+      },
+    });
+    root.query({
+      route: 'head/value',
+      method: 'head',
+      // @ts-expect-error a HEAD handler returns nothing
+      handler: () => ({ found: true }),
+    });
+    root.query({
+      route: 'head/null',
+      method: 'head',
+      // @ts-expect-error not `null` either: there is no body for it to be
+      handler: () => null,
+    });
+    root.query({
+      route: 'head/promise',
+      method: 'head',
+      // @ts-expect-error nor a promise of a value
+      handler: () => Promise.resolve(5),
+    });
+    // Any other method, with no `output`, returns what it likes.
+    root.query({ route: 'get/value', method: 'get', handler: () => ({ found: true }) });
+    root.mutation({ route: 'post/value', handler: () => 5 });
+  });
+
   test('may be a literal of an enum the output is, from a handler that takes its argument', () => {
     const status = z.enum(['open', 'closed']);
     // Each call compiles only if the handler's literals are kept, not widened to `string`: a

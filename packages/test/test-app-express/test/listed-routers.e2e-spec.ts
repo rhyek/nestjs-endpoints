@@ -40,14 +40,16 @@ describe('a router another lists in `externalRouters`, over HTTP', () => {
     });
   });
 
-  test("runs that router's middleware, guard and interceptor before its own", async () => {
+  test("runs that router's middleware, guard and interceptors of each kind before its own", async () => {
     await call('get', '/clinics/7/common/items/3/view').expect(200);
     expect(ran).toEqual([
       'listing middleware',
       'listed middleware',
       'listing guard',
       'listed guard',
+      'listing around 7',
       'listing interceptor',
+      'listed around acme',
     ]);
   });
 
@@ -63,13 +65,15 @@ describe('a router another lists in `externalRouters`, over HTTP', () => {
     expect(ofItsOwn.body.errors[0].path).toEqual(['itemId']);
   });
 
-  test("is left out of that router's middleware where its `exclude` says, by a path under it", async () => {
+  test("is left out of that router's middleware where its `exclude` says, by a path under it, and not of its async interceptors", async () => {
     await call('post', '/clinics/7/common/items/3/rename').send({ name: 'new' }).expect(200);
     expect(ran).toEqual([
       'listed middleware',
       'listing guard',
       'listed guard',
+      'listing around 7',
       'listing interceptor',
+      'listed around acme',
     ]);
   });
 
@@ -91,7 +95,9 @@ describe('a router another lists in `externalRouters`, over HTTP', () => {
       'listed middleware',
       'listing guard',
       'listed guard',
+      'listing around 7',
       'listing interceptor',
+      'listed around acme',
     ]);
   });
 });
