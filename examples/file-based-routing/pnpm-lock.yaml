@@ -25,7 +25,7 @@ importers:
         version: 12.4.0(@nestjs/common@12.4.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.4.0)(rxjs@7.8.2)
       nestjs-endpoints:
         specifier: file:../../../../packages/nestjs-endpoints
-        version: file:../../packages/nestjs-endpoints(@nestjs/common@12.4.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.4.0)(@scalar/openapi-types@0.9.10)(@tanstack/react-query@5.102.8(react@19.2.8))(axios@1.20.0(debug@4.4.3))(typescript@7.1.0-beta)(zod@4.6.7)
+        version: file:../../packages/nestjs-endpoints(@nestjs/common@12.4.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.4.0)(@scalar/openapi-types@0.9.10)(@tanstack/react-query@5.102.8(react@19.2.8))(axios@1.20.0(debug@4.4.3))(rxjs@7.8.2)(typescript@7.1.0-beta)(zod@4.6.7)
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -1560,6 +1560,7 @@ packages:
       '@nestjs/common': '>=12.0.0'
       '@nestjs/core': '>=12.0.0'
       '@nestjs/swagger': '>=12.0.0'
+      rxjs: '>=7.1.0'
       zod: '>=4.1.0'
     peerDependenciesMeta:
       '@nestjs/swagger':
@@ -3252,7 +3253,7 @@ snapshots:
   negotiator@1.0.0:
     optional: true
 
-  nestjs-endpoints@file:../../packages/nestjs-endpoints(@nestjs/common@12.4.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.4.0)(@scalar/openapi-types@0.9.10)(@tanstack/react-query@5.102.8(react@19.2.8))(axios@1.20.0(debug@4.4.3))(typescript@7.1.0-beta)(zod@4.6.7):
+  nestjs-endpoints@file:../../packages/nestjs-endpoints(@nestjs/common@12.4.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.4.0)(@scalar/openapi-types@0.9.10)(@tanstack/react-query@5.102.8(react@19.2.8))(axios@1.20.0(debug@4.4.3))(rxjs@7.8.2)(typescript@7.1.0-beta)(zod@4.6.7):
     dependencies:
       '@clack/prompts': 1.9.0
       '@kubb/adapter-oas': 5.28.6(@scalar/openapi-types@0.9.10)
@@ -3270,6 +3271,7 @@ snapshots:
       '@nestjs/common': 12.4.0(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core': 12.4.0(@nestjs/common@12.4.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@12.1.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       callsites: 4.2.0
+      rxjs: 7.8.2
       semver: 7.8.6
       zod: 4.6.7
       zod-openapi: 6.0.2(zod@4.6.7)
