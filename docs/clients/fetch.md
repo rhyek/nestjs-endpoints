@@ -8,8 +8,11 @@ The fetch client is a plain object with one typed function per endpoint, which s
 [`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API). It runs anywhere fetch
 does: a browser, Node, another service, or your tests.
 
-[Declare it](./codegen.md#set-it-up) in `NestjsEndpoints.forRoot`, with `type: 'fetch'`. It needs
-nothing installed.
+[Declare it](./codegen.md#set-it-up) in `NestjsEndpoints.forRoot`, with `type: 'fetch'`.
+
+## Requirements
+
+- **A runtime with `fetch`**: every browser, and Node.js 18 or later. Nothing to install.
 
 ## Create a client
 

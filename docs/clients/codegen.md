@@ -26,15 +26,6 @@ const { data: order } = await client.orders.
 
 ```
 
-## Requirements
-
-- **A runtime with `fetch`**, for the fetch and React Query clients: every browser, and Node 18
-  or later.
-- **`axios` 1.20 or later**, for the axios client.
-- **`@tanstack/react-query` 5.102 or later** and `react`, for the React Query client.
-- **The `dom` lib.** The generated code type-checks with it, so a Node-only project that
-  compiles a client adds it to its tsconfig: [`"lib": ["esnext", "dom"]`](https://www.typescriptlang.org/tsconfig/#lib).
-
 ## Set it up
 
 List the clients in `clients`, beside the app's root router:
@@ -86,15 +77,11 @@ export class AppModule {}
 
 ## When they are written
 
-**As the app starts, in development.** The app writes its clients once it listens, so a page the
-new client reloads finds the API up. An app that never calls `listen()` writes none. A client
-that fails to be written is logged, the client on disk stays as it was, and the app keeps running. A client is rewritten only when what it is generated from
-changed, such as an endpoint's schema or the client's own options, so under a dev server that
-[restarts on change](../guide/development.md), saving an endpoint file updates the client.
-
-`generateClientsOnStart` decides where. By default it is on when `NODE_ENV` is `development` or
-not set, as under [`nest start --watch`](https://docs.nestjs.com/cli/usages#nest-start), and off for any other value, as under a test runner or
-in production.
+**As the app starts, in development.** Once it listens, the app rewrites each client whose
+endpoints or options changed, so under a dev server that
+[restarts on change](../guide/development.md), saving an endpoint updates its clients. A client
+that fails to be written stays as it was on disk. `generateClientsOnStart` decides it, on by
+default when `NODE_ENV` is `development` or not set, as under [`nest start --watch`](https://docs.nestjs.com/cli/usages#nest-start).
 
 **With a command.** [`nestjs-endpoints generate`](#the-command) writes them without starting the
 app.
@@ -108,31 +95,18 @@ generated/
 ```
 
 Each client is its `outputFile` and a folder of the same name beside it. **Import only from the
-file.** Commit both, or ignore both. Generating a client again rewrites only the files
-that changed.
+file.** Commit both, or ignore both.
 
-The file exports these, but for a type of its own whose name one of the app's types has:
+The file exports:
 
 | Export | fetch | axios | React Query |
 | --- | --- | --- | --- |
-| `createApiClient(config?)` | ✓ | ✓ | ✓ |
-| `ApiClientConfig`, what `createApiClient` takes | ✓ | ✓ | ✓ |
-| `ApiClient`, the client's type | ✓ | ✓ | ✓ |
+| `createApiClient(config?)`, and the `ApiClientConfig` and `ApiClient` types | ✓ | ✓ | ✓ |
 | `useApiClient()`, `ApiClientProvider` | | | ✓ |
-| `ResponseError`, `isResponseError()` | ✓ | ✓ | ✓ |
-| `ConnectionError`, `isConnectionError()` | ✓ | ✓ | ✓ |
+| `ResponseError`, `ConnectionError`, `isResponseError()`, `isConnectionError()` | ✓ | ✓ | ✓ |
+| `QueryOperationOptions`, `MutationOperationOptions`, `QueryRetry`: a call's [options](./calls.md#per-call-options) | ✓ | ✓ | ✓ |
 | `RequestSchema`, the type of an operation's [request schemas](./react-query.md#request-schemas) | | | ✓ |
-| `QueryOperationOptions`, what a query's request function takes, `MutationOperationOptions`, a mutation's, without [`retry`](./calls.md#retries), and `QueryRetry`, a query's `retry` | ✓ | ✓ | ✓ |
-| Each operation's types: its path parameters `OrdersViewPath`, its search parameters `OrdersListQuery`, its header parameters `OrdersListHeaders`, the body it sends `OrdersCreateInput` and what it gets back `OrdersCreateOutput`, … | ✓ | ✓ | ✓ |
-
-`OrdersCreateInput` and `OrdersCreateOutput` are the endpoint's `input` and `output` schemas.
-A body leaves out the properties of `input` marked
-[`.meta({ readOnly: true })`](https://zod.dev/metadata#meta), and is typed
-`OrdersCreateRequestBody`; a response leaves out those of `output` marked
-`.meta({ writeOnly: true })`, and is typed `OrdersCreateResponseBody`. An `input` or an `output`
-that is a schema with an id of its own is typed whole.
-
-A name a shared schema already has takes a number after it, as `OrdersCreateRequestBody2`.
+| Each operation's types, as `OrdersViewPath`, `OrdersListQuery`, `OrdersListHeaders`, `OrdersCreateInput` and `OrdersCreateOutput` | ✓ | ✓ | ✓ |
 
 ## The command
 
