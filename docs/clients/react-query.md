@@ -8,8 +8,12 @@ The React Query client is the [fetch client](./fetch.md) with a typed
 [TanStack Query](https://tanstack.com/query) hook beside every operation. An endpoint built
 with `router.query()` gets a query hook, and one built with `router.mutation()` a mutation hook.
 
-[Declare it](./codegen.md#set-it-up) in `NestjsEndpoints.forRoot`, with `type: 'react-query'`, and
-install TanStack Query 5.102 or later in the React app that uses it:
+[Declare it](./codegen.md#set-it-up) in `NestjsEndpoints.forRoot`, with `type: 'react-query'`.
+
+## Requirements
+
+- **TanStack Query 5.102 or later**, and React, in the app that uses the client.
+- **A runtime with `fetch`**: every browser, and Node.js 18 or later.
 
 ::: code-group
 

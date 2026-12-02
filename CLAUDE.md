@@ -41,6 +41,10 @@ root.
 | `pnpm docs:dev`               | Serves the documentation site.                                                                                                            |
 | `pnpm bench`                  | Runs the benchmarks.                                                                                                                      |
 
+**Editing the docs:** keep `pnpm docs:dev` running and let it re-render each edit. Never run
+`pnpm build`, the docs build, the docs check or lint while docs are being edited: run them once,
+when the docs work is declared done.
+
 Releases are cut from `CHANGELOG.md`; see `RELEASING.md`.
 
 ## Writing tests

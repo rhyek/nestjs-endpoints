@@ -9,8 +9,13 @@ The axios client is a plain object with one typed function per endpoint, which s
 or your tests. Pick it over the [fetch client](./fetch.md) to configure axios itself: its
 defaults, its interceptors, its adapter.
 
-[Declare it](./codegen.md#set-it-up) in `NestjsEndpoints.forRoot`, with `type: 'axios'`, and
-install axios 1.20 or later in the package that uses it:
+[Declare it](./codegen.md#set-it-up) in `NestjsEndpoints.forRoot`, with `type: 'axios'`.
+
+## Requirements
+
+- **axios 1.20 or later**, in the package that uses the client.
+- **The `dom` lib.** The client type-checks against it, so a Node-only project adds it to its
+  tsconfig: [`"lib": ["esnext", "dom"]`](https://www.typescriptlang.org/tsconfig/#lib).
 
 ::: code-group
 
