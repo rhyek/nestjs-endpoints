@@ -1,16 +1,26 @@
 {
+  "js/ts.preferences.importModuleSpecifier": "project-relative",
+  // TypeScript 7 ships no tsserver for an editor to load from node_modules: the editor runs its
+  // own native one (the TypeScriptTeam.native-preview extension).
+  "js/ts.experimental.useTsgo": true,
+
+  // oxlint and oxfmt, through the oxc extension. Code actions run before the formatter, so a save
+  // is `oxlint --fix`, then oxfmt: what the pre-commit hook does to a staged file.
+  "oxc.enable": true,
+  "oxc.enable.oxlint": true,
+  "oxc.enable.oxfmt": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll.oxc": "explicit"
+  },
+
   "editor.formatOnType": false,
   "editor.formatOnPaste": true,
   "editor.formatOnSave": true,
   "editor.formatOnSaveMode": "file",
-  "editor.codeActionsOnSave": {
-    "source.fixAll.oxc": "explicit"
-  },
   "[typescript]": {
     "editor.defaultFormatter": "oxc.oxc-vscode"
   },
   "[typescriptreact]": {
     "editor.defaultFormatter": "oxc.oxc-vscode"
-  },
-  "typescript.preferences.importModuleSpecifier": "relative"
+  }
 }

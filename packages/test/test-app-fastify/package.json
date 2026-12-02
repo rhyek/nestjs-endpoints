@@ -13,7 +13,7 @@
     "dev": "node --watch --watch-preserve-output --inspect=0 --import @oxc-node/core/register ./src/main.ts",
     "test:e2e": "vitest run --config ./vitest.config.ts",
     "codegen": "node --import @oxc-node/core/register ./src/codegen.ts",
-    "tscheck": "tsc --noEmit"
+    "typecheck": "../../../scripts/mirror-express.sh fastify && pnpm codegen && tsc --noEmit"
   },
   "dependencies": {
     "@nestjs/common": "^12.4.0",

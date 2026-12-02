@@ -59,7 +59,7 @@ test('can test controllers directly without http pipeline', async () => {
   });
   expect(created).toEqual({ id: 1 });
   // Type-level gate: an endpoint with a single `output` schema resolves to
-  // the parsed body, not an `EndpointResponse` wrapper. `tscheck` fails if
+  // the parsed body, not an `EndpointResponse` wrapper. `typecheck` fails if
   // that regresses, which `.resolves.toEqual()` alone would not catch.
   const createdId: number = created.id;
   expect(createdId).toBe(1);

@@ -1,7 +1,7 @@
 {
-  "*.{ts,tsx}": [
-    "oxlint --fix --max-warnings=0 --disable-nested-config --no-error-on-unmatched-pattern",
-    "oxfmt --disable-nested-config --no-error-on-unmatched-pattern"
+  "*.{ts,tsx,mts,cts}": [
+    "oxlint --fix --deny-warnings --no-error-on-unmatched-pattern",
+    "oxfmt --no-error-on-unmatched-pattern"
   ],
-  "*.{js,mjs,cjs,json,jsonc,yaml,yml,css,html}": "oxfmt --disable-nested-config --no-error-on-unmatched-pattern"
+  "!(*.{ts,tsx,mts,cts})": "oxfmt --no-error-on-unmatched-pattern"
 }

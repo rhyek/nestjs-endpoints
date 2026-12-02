@@ -94,7 +94,7 @@ describe("a handler's result", () => {
       route: 'head/statement',
       method: 'head',
       handler: ({ schemas }) => {
-        void schemas;
+        expectTypeOf(schemas).not.toBeAny();
       },
     });
     root.query({

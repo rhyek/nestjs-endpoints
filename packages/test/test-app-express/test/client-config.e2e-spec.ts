@@ -1,5 +1,5 @@
 // What the compiler lets each generated client's `createApiClient` take, and what the client it
-// makes has beside its operations. These assert types: `tscheck` checks them, and Vitest runs the
+// makes has beside its operations. These assert types: `typecheck` checks them, and Vitest runs the
 // file for the one assertion that is about what the client does.
 import type { AxiosInstance, AxiosRequestConfig, CreateAxiosDefaults } from 'axios';
 import Axios from 'axios';

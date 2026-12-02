@@ -20,6 +20,9 @@ export default defineConfig({
   rules: {
     // Only the library is kept off the console (override below): the test apps and scripts log.
     'eslint/no-console': 'off',
+    // NestJS types options as classes (`NestFactory.create(module, { logger })` takes a
+    // `NestApplicationOptions`) and is given object literals, as its docs show.
+    'typescript/no-unsafe-class-instance-assignment': 'off',
   },
   overrides: [
     {

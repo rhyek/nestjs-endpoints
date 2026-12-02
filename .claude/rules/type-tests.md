@@ -56,7 +56,7 @@ type; and the generated clients' types and hooks.
   refuses and what startup does with the value given anyway.
 - **`packages/test/test-app-express`** for what an app infers from the built declarations, and
   `test/codegen-types.e2e-spec.ts` for the generated types against the endpoints' Zod schemas.
-  `tscheck` checks them.
+  `typecheck` checks them.
 - **`packages/test/test-react-query-client/test`** for the hooks' types, in a component that is
   never rendered.
 

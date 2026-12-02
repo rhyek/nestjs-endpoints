@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "VITE_WEB_API_PORT=$(node ../../../scripts/port.ts dev-api) vite",
     "test": "vitest run",
-    "tscheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [],
   "author": "",
@@ -26,6 +26,7 @@
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@types/react": "^19.2.18",
+    "test-app-express": "workspace:*",
     "react-dom": "^19.2.8",
     "vite": "^8.2.2"
   }

@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsdown",
     "start": "NODE_ENV=production node dist/main.js",
-    "tscheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@nestjs/common": "12.4.0",

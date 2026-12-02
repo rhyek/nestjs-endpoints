@@ -124,8 +124,7 @@ describe("a router's async interceptors", () => {
           expectTypeOf(context.teams).toEqualTypeOf<TeamsService>();
           expectTypeOf(context.user).toEqualTypeOf<User>();
           expectTypeOf(context.path).toEqualTypeOf<{ teamId: string }>();
-          // @ts-expect-error not a key of the router's context
-          void context.nope;
+          expectTypeOf(context).not.toHaveProperty('nope');
           expectTypeOf(req).toBeAny();
           expectTypeOf(res).toBeAny();
           expectTypeOf(next).toEqualTypeOf<() => Promise<unknown>>();
@@ -140,8 +139,7 @@ describe("a router's async interceptors", () => {
       context: { inject: { teams: TeamsService } },
       interceptors: [
         ({ context, next }) => {
-          // @ts-expect-error the router declares no path
-          void context.path;
+          expectTypeOf(context).not.toHaveProperty('path');
           return next();
         },
       ],
@@ -262,8 +260,7 @@ describe("a router's async interceptors", () => {
           expectTypeOf(context.members).toEqualTypeOf<MembersService>();
           expectTypeOf(context.user).toEqualTypeOf<User>();
           expectTypeOf(context.path).toEqualTypeOf<{ teamId: string; memberId: number }>();
-          // @ts-expect-error not a key of what the endpoint is given
-          void context.nope;
+          expectTypeOf(context).not.toHaveProperty('nope');
           return next();
         },
         { intercept: (_context, next) => next.handle() },

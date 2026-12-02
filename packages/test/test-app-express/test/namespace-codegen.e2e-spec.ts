@@ -22,8 +22,6 @@ const _authLoginPreservesShape: AxiosApiClient['authLogin'] =
   null as unknown as AxiosApiClient['authLogin'];
 const _shopCartAddPreservesShape: AxiosApiClient['shop']['cart']['add'] =
   null as unknown as AxiosApiClient['shop']['cart']['add'];
-void _authLoginPreservesShape;
-void _shopCartAddPreservesShape;
 
 // The react-query wrapper's client must match the fetch client's namespaced
 // shape (`interceptors` + the same buckets), and additionally expose
@@ -47,11 +45,6 @@ const _fetchHasAxiosData: Awaited<ReturnType<AxiosAdd>>['data'] = null as unknow
 >['data'];
 const _rqHasHooksAlongsideRequestFunctions: RqApiClient['shop']['cart']['useAdd'] =
   null as unknown as RqApiClient['shop']['cart']['useAdd'];
-void _rqHasNamespacedRequest;
-void _rqHasNamespacedData;
-void _fetchHasAxiosRequest;
-void _fetchHasAxiosData;
-void _rqHasHooksAlongsideRequestFunctions;
 
 describe('namespace codegen wrappers', () => {
   test('full react-query client exposes every namespace bucket plus paired hooks', () => {
