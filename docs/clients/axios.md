@@ -15,7 +15,8 @@ defaults, its interceptors, its adapter.
 
 - **axios 1.20 or later**, in the package that uses the client.
 - **The `dom` lib.** The client type-checks against it, so a Node-only project adds it to its
-  tsconfig: [`"lib": ["esnext", "dom"]`](https://www.typescriptlang.org/tsconfig/#lib).
+  tsconfig: [`"lib": ["esnext", "dom"]`](https://www.typescriptlang.org/tsconfig/#lib). Kubb's
+  axios runtime needs it ([kubb-labs/plugins#1658](https://github.com/kubb-labs/plugins/issues/1658)).
 
 ::: code-group
 
