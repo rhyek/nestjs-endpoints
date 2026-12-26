@@ -7,13 +7,13 @@ import type { OxfmtConfig } from 'oxfmt';
 
 // What every consumer leaves unformatted. Spread into the consumer's `ignorePatterns`.
 export const ignorePatterns = [
-  // Mirrored from the synced-utils repo, live and two-way: formatting it in a consumer would push
-  // the rewrite into the shared repo and every other consumer. It is formatted in that repo.
-  'synced-utils/**',
+  // drizzle's source keeps the formatting of the repo it is ported from (packages/drizzle/PORTING.md
+  // in the synced-utils repo, rule 2), which leaves it unformatted too.
+  'synced-utils/drizzle/src/**',
   'pnpm-lock.yaml',
 ];
 
-export const oxfmtConfig = {
+const style = {
   singleQuote: true,
   trailingComma: 'all',
   printWidth: 100,
@@ -38,4 +38,19 @@ export const oxfmtConfig = {
   // Off: a manifest's `//key` comments sit next to the key they explain, and sorting would move
   // them away.
   sortPackageJson: false,
+} satisfies OxfmtConfig;
+
+// The mirrored packages are formatted with the shared style alone, whatever the consumer adds to
+// its own (an import order with its frameworks first, say): formatted in any repo, a file there
+// comes out byte for byte as the synced-utils repo formats it, so the mirror carries no rewrite.
+// oxfmt applies the last override that matches, so a consumer with overrides of its own puts
+// `...oxfmtConfig.overrides` after them.
+export const syncedUtilsOverride = {
+  files: ['synced-utils/**'],
+  options: { ...style, sortImports: { ...style.sortImports, customGroups: [] } },
+} satisfies NonNullable<OxfmtConfig['overrides']>[number];
+
+export const oxfmtConfig = {
+  ...style,
+  overrides: [syncedUtilsOverride],
 } satisfies OxfmtConfig;

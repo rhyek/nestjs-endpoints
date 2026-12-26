@@ -20,8 +20,8 @@ export const ignorePatterns = [
   '**/node_modules/**',
   '**/dist/**',
   '**/build/**',
-  // Mirrored from the synced-utils repo, live and two-way: `--fix` in a consumer would rewrite the
-  // shared repo and every other consumer, so these files are linted there.
+  // Mirrored from the synced-utils repo, which lints it with the shared rules: a consumer's rules are
+  // its own (a banned import, an extra plugin), and code shared by every consumer can't meet them all.
   'synced-utils/**',
 ];
 
