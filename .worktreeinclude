@@ -1,5 +1,6 @@
 .env*
 /.local
+/workstation-access.yaml
 /CLAUDE.local.md
 /.claude/settings.local.json
 /.claude/launch.json
